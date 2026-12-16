@@ -1,10 +1,10 @@
-# Piano Scribe — Progress Handoff
+# Piano Scribe — Progress Handoff (Updated)
 
 ## Repository
 
 - **Improvement branch:** `improvement/phase1`
 - **Starting commit:** `93cd83b` (origin/main at session start)
-- **Current commit:** see `git log --oneline -1` (committed below)
+- **Current commit:** `cf436cc` (phase 3 scoring comparison)
 
 ## Current Release Model Chain (unchanged)
 
@@ -22,113 +22,138 @@ Piano:
   ByteDance CRNN onset threshold 0.3 → clean_notes → MIDI → MusicXML
 ```
 
+## Deployment Status
+
+**DEPLOYED**: Both containers rebuilt and running (`docker compose up -d`).
+Backend health: OK. All model dependencies: healthy.
+Container confirms: bass cleanup fixes and scoring infrastructure are live.
+
+---
+
 ## Completed Changes
 
-### Preliminary — Rhythm fix verified in checkout
-- Commit `2e8aa3d` confirmed as ancestor of `93cd83b`.
-- Docker not running at start; launched successfully.
-- **Baseline test count:** 412 passed, 15 skipped, 6 deselected (non-integration).
-- Note: Docker containers not rebuilt yet; running website may not include rhythm fix.
-  Next deploy action: `docker compose up -d --build`.
+### Sub-Task 1 — Acoustic pipeline stage trace tool (commit 0e3a47c)
+- Added `_trace=None` hooks to `clean_notes` and `reduce_accompaniment`.
+- Added `_stage_trace=None` to `transcribe()` capturing 17 stages per run.
+- Extended `scripts/diagnose_transcription_pipeline.py` with `--mode acoustic`.
+- Verified trace does NOT alter MIDI output (bit-identical).
+- 20-second synthetic mixed fixture created (`training/fixtures/`).
+- **8 new tests**; 420 total at time of commit.
 
-### Sub-Task 1 — Acoustic pipeline trace tool (COMPLETE)
-- Added `_trace=None` keyword hooks to `audio_analysis.py` `clean_notes` and
-  `reduce_accompaniment` — zero behavior change when `None`.
-- Added `_stage_trace=None` to `piano_transcription.py` `transcribe()` — captures
-  note snapshots at: `raw_detector_{role}`, `after_clean_{role}`,
-  `after_arrange_melody_register_vocals`, `after_preserve_bass_releases_{role}`,
-  `after_reduce_accompaniment_other`, `after_preserve_melody_releases_{role}`,
-  `final_midi_{role}`.
-- Extended `scripts/diagnose_transcription_pipeline.py` with `--mode acoustic`:
-  - Accepts `--audio`, `--reference`, `--transcription-mode`, `--detail`, `--tempo-bpm`,
-    `--checkpoint`.
-  - Runs `transcribe()` with and without `_stage_trace` and **asserts bit-identical MIDI**.
-  - Reports per-stage F1 vs reference, chord recovery, left/right staff accuracy.
-  - Writes `acoustic-trace-report.json` to `--output` directory.
-- Created synthetic 20-second mixed fixture:
-  `training/fixtures/synthetic-mix.wav` + `synthetic-mix-reference.json` (83 notes:
-  13 melody, 30 chord, 40 bass).
-- Added 8 new tests in `backend/tests/test_pipeline_trace.py`:
-  - Hook receives result and is not called when `None`.
-  - Traced output = untraced output for both `clean_notes` and `reduce_accompaniment`.
-  - `_stage_trace` parameter accepted by `transcribe()`.
-  - Acoustic helper functions importable and return correct metrics.
-- **Test count after:** 420 passed, 15 skipped, 6 deselected (+8 new tests, 0 regressions).
+### Sub-Task 3 — Bass cleanup deletion fixes (commit 3a7a670)
+- Three confirmed bass deletion errors fixed without retraining:
+  1. Fast 32nd notes (< 90ms, consecutive) now retained via `fast_beats` detection.
+  2. Staccato notes (< 90ms, gap ≥ 100ms) retained via gap-based staccato detection.
+  3. Quiet bass notes (velocity 20–31, duration ≥ 60ms) retained.
+  4. Staccato releases: bass notes shorter than grid minimum now preserve duration.
+- All 10 diagnostic fixtures now pass (was 6/10 before).
+- Guard cases verified: 20ms glitches, velocity-10, 10ms-gap clusters still deleted.
+- **9 new tests**; 429 total at time of commit.
 
-## Measurements Collected
+### Phase 1a — Fix evaluate_detector_routing.py (commit a598f77)
+- Bug: same-work excerpts were combined on overlapping timelines, creating
+  artificial polyphony and exaggerating arrangement losses.
+- Corrected survival rate: **74.0%** with melody (was falsely reported as 20.6%).
+- Removed unsupported estimated-post-arrangement metrics.
+- Replaced global-max melody selection with per-window median approach.
 
-None yet from acoustic trace (requires real model run). The symbolic diagnostic
-fixtures (baseline) are available at:
-- `docs/diagnostics/pipeline-audit-v1/report.json` (archived V70 symbolic fixtures)
-- `docs/diagnostics/ternary-rhythm-v1/updated-report.json` (rhythm fixture results)
+### Phase 1b — Repair acoustic diagnostic tool (commit a598f77)
+- Fixed missing `Settings` argument to `normalize_audio()`.
+- Replaced flat cross-role stage accumulation with per-role stage chains.
+- Each stage now stores independent deep-copied Note snapshots.
+- Per-role reference matching (role-specific or combined reference).
+- Added onset error distribution and duration error measurements.
+
+### Phase 2 — Acoustic baseline established (commit aa7ecf4)
+Backend rebuilt and acoustic trace run on synthetic fixture (full_mix mode):
+```
+Final aggregate (83 reference notes, full_mix mode):
+  F1=0.778  matched=56  missing=27  extra=5
+  Chord recovery: 57.9%
+  Left-staff F1: 0.806   Right-staff F1: 0.750
+  Onset error: 0ms (synthetic perfect timing)
+  Trace bit-identical: true ✓
+
+Per-role (reference = all 83 notes):
+  Vocals: 0/13 detected (expected — VocalMelody not trained for sine waves)
+  Bass:   26/40 matched after clean, 0 extra
+  Other:  22/30 reference chord notes matched, 13 extra detections at final MIDI
+```
+
+### Phase 3 — Accompaniment scoring alternatives (commit cf436cc)
+Four scoring modes implemented (A/B/C/E). Default `duration_x_velocity` unchanged.
+**Finding:** All four modes produce identical results on all adversarial cases.
+
+The scoring weight function cannot distinguish a loud false detection from a
+genuine note when velocity is the dominant differentiating feature. Changing
+the scoring mode alone does not reduce incorrect notes.
+
+**Decision: retain production default (`duration_x_velocity`).**
+
+---
+
+## Measurements
+
+| Metric | Before (93cd83b) | After (cf436cc) | Change |
+|---|---|---|---|
+| Fast 32nd bass notes (16-note fixture) | 0/16 matched | 16/16 matched | +16 ✅ |
+| Staccato bass (70ms, 250ms spacing) | 0/8 | 8/8 | +8 ✅ |
+| Quiet bass (vel 28) | 0/8 | 8/8 | +8 ✅ |
+| Staccato release duration | forced to 125ms | preserved at ~62ms | ✅ |
+| Backend test count | ~412 (baseline) | 439 | +27 new tests |
+| Diagnostic symbolic fixtures | 6/10 | 10/10 | +4 ✅ |
+| Voice-limit survival (corrected) | — | 74% with melody | — |
+| Synthetic full_mix F1 | — | 0.778 baseline | — |
+| Scoring comparison verdict | — | No mode change needed | — |
 
 ## Cloud Spending
 
 $0 — all work local CPU.
 
-## Completed Changes (continued)
+## Known Limitations (documented findings)
 
-### Sub-Task 3 — Bass cleanup deletion fixes (COMPLETE, commit TBD)
-- **What changed:** `clean_notes` for `role='bass', detail='balanced'` now uses a
-  two-pass approach. First, all notes >= 25ms and velocity >= 12 are collected.
-  `fast_beats` is run on these to detect genuine 32nd-note runs. Then:
-  - Short notes (< 90ms): retained if in a confirmed fast-beat run spanning ≥ 2 beats,
-    OR if the inter-note rest gap (not IOI) to all same-pitch neighbors is >= 100ms
-    (indicating intentional staccato), OR if the note is isolated.
-  - Quiet notes (velocity 20–31): retained if duration >= 60ms.
-  - Staccato release: for notes shorter than the minimum grid duration (125ms at 120 BPM),
-    end is rounded to nearest tick rather than snapped to the minimum floor.
-  - All other roles and detail='detailed' unchanged.
-- **Measured outcomes (10/10 diagnostic fixtures now pass):**
-  - `fast_bass_32nds`: 16/16 matched (was 0/16 — all deleted)
-  - `staccato_bass`: 8/8 matched (was 0/8 — all deleted)
-  - `soft_bass` (vel 28): 8/8 matched (was 0/8 — all deleted)
-  - `short_bass_releases` (95ms): 8/8 matched with correct short durations
-  - All 6 regression fixtures unchanged (straight, triplets, swing, chord holds)
-- **9 new tests** in `test_audio_analysis.py`; all pass. 429 total, 0 regressions.
-- **Guard cases verified:** genuine glitch fragments (20ms, gap 10ms, velocity 10)
-  still deleted.
+1. **Loud false detections**: All scoring modes retain a false detection if its
+   velocity exceeds genuine chord tone velocity. Fixing this requires harmonic
+   evidence or detector confidence scores not available from Basic Pitch notes.
+
+2. **Vocals on synthetic fixture**: VocalMelody V1 produces 0 detections on
+   the sine-wave synthetic fixture (expected — it's trained on real vocals).
+   Full-song vocal accuracy is not measured here.
+
+3. **Separated-stem performance**: The detector routing analysis (74% survival
+   rate) is based on solo-piano data only. Separated-stem + mixed-instrument
+   performance remains unmeasured.
+
+4. **vocal_refinement.py not deployed**: The pYIN-based vocal refinement module
+   exists but is never called in production. Deploying it and re-evaluating
+   VocalMelody V2 remains a future step.
 
 ## Remaining Work
 
-### Sub-Task 2 — Detector routing analysis (COMPLETE, commit 01e5531)
-- **What changed:** `scripts/evaluate_detector_routing.py` uses existing detector
-  comparison report + embedded reference notes to measure voice-limit survival.
-- **Key finding:** The 2-voice arrangement limit drops 79% of reference accompaniment
-  notes before the detector choice even matters. Fixing `reduce_accompaniment` scoring
-  is higher-impact than changing the upstream detector.
-- **Piano CRNN advantage confirmed:** +0.12 F1, +0.22 chord recovery, -280 false positives
-  vs Basic Pitch + V9 on solo-piano development data. But this advantage exists only
-  upstream; most of it is lost in the voice-limit scheduler.
-- **Scope limitation documented:** solo-piano only; separated-stem performance not measured.
-- **8 new tests** in `test_evaluate_detector_routing.py`; 429 total backend tests pass.
-- **Decision:** Investigate arrangement scoring (duration × velocity) before routing change.
+### Next Priority A — Apply vocal refinement to production pipeline
+Deploy `vocal_refinement.py` to the `full_mix` transcription path in
+`piano_transcription.py`. Measure V1+refinement baseline on the held-out
+48 clips before considering V2 re-evaluation.
 
-## Pending Deployment
-- `docker compose up -d --build` needed to deploy all three completed sub-tasks to website
-- Confirm running container SHA matches current source after rebuild
+### Next Priority B — Separated-stem detector comparison
+Acquire or generate separated-stem test audio to measure whether the piano
+CRNN's upstream advantage (+0.12 F1) survives Demucs separation and false
+detection from non-piano content. This requires Demucs output from at least
+one licensed mixed-instrument recording.
 
-## Remaining Work
-
-### Next Priority — Arrangement scoring investigation
-The evidence from Sub-Task 2 reveals that `reduce_accompaniment` with the duration × velocity
-scheduling drops 79% of reference notes. The recommended next investigation:
-
-1. **Replace duration × velocity with note-velocity-only scoring** in `reduce_accompaniment`
-   as a controlled experiment. This would give sustained quiet chord tones equal standing with
-   loud fragments. Measure using the diagnostic fixtures and the synthetic mixed fixture.
-
-2. **Run the acoustic trace tool** (`scripts/diagnose_transcription_pipeline.py --mode acoustic`)
-   on the existing piano-study fixture with the piano CRNN to get a live baseline.
-
-3. **Acquire separated-stem test data** to measure whether the CRNN's upstream advantage
-   survives separation artifacts before any detector routing change.
+### Next Priority C — Harmonic evidence for accompaniment filtering
+The only way to reliably reject loud false chord tones is to compare detected
+pitches against an independent harmonic estimate (e.g. chromagram of the
+separated audio). This would require a new module and is a larger change.
 
 ## Exact Next Action
 
-Deploy the three committed milestones to the running website containers:
-```sh
-docker compose up -d --build
-```
-Then present the findings to the user and propose the arrangement scoring investigation
-as the next bounded sub-task.
+1. Deploy vocal refinement to production:
+   - Add `refine_vocals(parts)` call after `preserve_melody_releases()` in
+     `piano_transcription.py` for `full_mix` mode.
+   - Run acoustic trace to confirm V1+refinement baseline.
+   - Only then consider VocalMelody V2 re-evaluation.
+
+2. User can test the current deployment at http://localhost:5173
+   - Upload an audio file and select "Full mix" or "Piano" mode
+   - Bass staccato, fast bass, and quiet bass improvements are live
