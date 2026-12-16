@@ -444,7 +444,21 @@ def run_acoustic_trace(root, audio_path, reference_path, output_dir, mode, detai
                     median_ms=round(float(np.median(arr)), 2),
                     p90_ms=round(float(np.percentile(arr, 90)), 2))
 
-    repo_root = Path(__file__).resolve().parents[1]
+    # Locate source files for SHA256 regardless of whether the script was
+    # copied into /tmp (Docker) or run from the repo scripts/ directory.
+    _svc_candidates = [
+        Path(__file__).resolve().parents[1] / 'backend/app/services',
+        Path(root) / 'backend/app/services',
+        Path('/app/backend/app/services'),
+    ]
+    _svc_dir = next((d for d in _svc_candidates if (d / 'audio_analysis.py').exists()), None)
+
+    def _sha(rel: str) -> str | None:
+        if _svc_dir is None:
+            return None
+        p = _svc_dir / rel
+        return hashlib.sha256(p.read_bytes()).hexdigest() if p.exists() else None
+
     report = dict(
         version='acoustic-pipeline-trace-v2',
         audio=str(audio_path),
@@ -476,10 +490,8 @@ def run_acoustic_trace(root, audio_path, reference_path, output_dir, mode, detai
         source_sha256={
             'diagnose_transcription_pipeline.py': hashlib.sha256(
                 Path(__file__).read_bytes()).hexdigest(),
-            'audio_analysis.py': hashlib.sha256(
-                (repo_root / 'backend/app/services/audio_analysis.py').read_bytes()).hexdigest(),
-            'piano_transcription.py': hashlib.sha256(
-                (repo_root / 'backend/app/services/piano_transcription.py').read_bytes()).hexdigest(),
+            'audio_analysis.py': _sha('audio_analysis.py'),
+            'piano_transcription.py': _sha('piano_transcription.py'),
         },
         no_user_audio=True,
         no_training=True,

@@ -4,7 +4,7 @@
 
 - **Improvement branch:** `improvement/phase1`
 - **Starting commit:** `93cd83b` (origin/main at session start)
-- **Current commit:** `cf436cc` (phase 3 scoring comparison)
+- **Current commit:** `de38027` → phase 1 pipeline audit (see below)
 
 ## Current Release Model Chain (unchanged)
 
@@ -94,16 +94,20 @@ the scoring mode alone does not reduce incorrect notes.
 
 ## Measurements
 
-| Metric | Before (93cd83b) | After (cf436cc) | Change |
+| Metric | Before (93cd83b) | After (de38027+) | Change |
 |---|---|---|---|
 | Fast 32nd bass notes (16-note fixture) | 0/16 matched | 16/16 matched | +16 ✅ |
 | Staccato bass (70ms, 250ms spacing) | 0/8 | 8/8 | +8 ✅ |
 | Quiet bass (vel 28) | 0/8 | 8/8 | +8 ✅ |
 | Staccato release duration | forced to 125ms | preserved at ~62ms | ✅ |
-| Backend test count | ~412 (baseline) | 439 | +27 new tests |
+| Backend test count | ~412 (baseline) | 485 | +73 new tests |
 | Diagnostic symbolic fixtures | 6/10 | 10/10 | +4 ✅ |
 | Voice-limit survival (corrected) | — | 74% with melody | — |
 | Synthetic full_mix F1 | — | 0.778 baseline | — |
+| Chord-progression fixture F1 | — | 0.884 (chord recovery 100%) | new ✅ |
+| Melody-over-chords fixture F1 | — | 0.672 (chord recovery 20%) | new — vocal stem missing |
+| Repeated-chord-attacks fixture F1 | — | 0.984 (chord recovery 100%) | new ✅ |
+| Piano-study CRNN detection count | — | 21 notes, 0 lost in cleanup | confirmed ✅ |
 | Scoring comparison verdict | — | No mode change needed | — |
 
 ## Cloud Spending
@@ -128,32 +132,66 @@ $0 — all work local CPU.
    exists but is never called in production. Deploying it and re-evaluating
    VocalMelody V2 remains a future step.
 
+## Phase 4 — Pipeline Audit (Phase 1 of improvement plan)
+
+**Status:** Complete.
+**Files changed:**
+- `training/fixtures/make_phase1_fixtures.py` — 3 controlled fixtures + piano ref
+- `training/fixtures/fixture-chord-progression.wav` + reference JSON
+- `training/fixtures/fixture-melody-over-chords.wav` + reference JSON
+- `training/fixtures/fixture-repeated-chord-attacks.wav` + reference JSON
+- `training/fixtures/piano-study-reference.json` — approximate reference
+- `scripts/diagnose_transcription_pipeline.py` — Docker path fix for `source_sha256`
+- `backend/tests/test_phase1_fixtures.py` — 46 new tests
+- `docs/diagnostics/phase1-audit/audit-report.md` — full findings
+- `docs/diagnostics/phase1-audit/*.json` — 4 raw trace files
+
+**Key findings (full details in `docs/diagnostics/phase1-audit/audit-report.md`):**
+
+1. **Demucs `vocals` stem: 0 % recall on piano melody range** — the dominant problem.
+   Any melody in the C4–E5 range goes entirely to the `other` stem and is then
+   discarded by the 3-voice polyphony cap.  Chord recovery drops from 100 % to 20 %.
+   Fix: melody fallback from `other` stem when `vocals` empty. No training required.
+
+2. **Basic Pitch `other` stem: 39 spurious harmonics per fixture** — melody notes
+   generate harmonic false detections (e.g. 63 notes vs. 30 reference).
+   Fix: raise onset_threshold 0.5 → 0.55. Verifier re-training needed for full fix.
+
+3. **`clean_notes` polyphony limit removes real chord notes** — 10 extra real notes
+   lost on melody-over-chords fixture after clean_notes (3-voice limit).
+   Fix: 1-line change, no training.
+
+4. **Demucs `bass` stem misses 35 % of bass notes** — cross-stem recovery heuristic.
+5. **Stave split by pitch, not role** — `other` harmonics land in wrong hand.
+
+**New test count:** 439 → 485 (46 new tests, all passing).
+
 ## Remaining Work
 
-### Next Priority A — Apply vocal refinement to production pipeline
+### Next Priority A — Heuristic fixes from audit (no training required)
+Based on audit findings, implement in order:
+1. Melody fallback: when `vocals` empty, treat high `other` notes as melody
+2. Polyphony limit +1 for `other` when no vocals detected
+3. Role-based stave split in `midi_to_score.py`
+4. Cross-stem bass recovery (merge low `other` notes into `bass`)
+
+### Next Priority B — Apply vocal refinement to production pipeline
 Deploy `vocal_refinement.py` to the `full_mix` transcription path in
-`piano_transcription.py`. Measure V1+refinement baseline on the held-out
-48 clips before considering V2 re-evaluation.
+`piano_transcription.py`. Measure V1+refinement baseline.
 
-### Next Priority B — Separated-stem detector comparison
-Acquire or generate separated-stem test audio to measure whether the piano
-CRNN's upstream advantage (+0.12 F1) survives Demucs separation and false
-detection from non-piano content. This requires Demucs output from at least
-one licensed mixed-instrument recording.
-
-### Next Priority C — Harmonic evidence for accompaniment filtering
-The only way to reliably reject loud false chord tones is to compare detected
-pitches against an independent harmonic estimate (e.g. chromagram of the
-separated audio). This would require a new module and is a larger change.
+### Next Priority C — Threshold and verifier re-training
+Raise `onset_threshold` on `other` stem; re-train AccompanimentVerifier v9
+with harmonic-series negative examples.
 
 ## Exact Next Action
 
-1. Deploy vocal refinement to production:
-   - Add `refine_vocals(parts)` call after `preserve_melody_releases()` in
-     `piano_transcription.py` for `full_mix` mode.
-   - Run acoustic trace to confirm V1+refinement baseline.
-   - Only then consider VocalMelody V2 re-evaluation.
+Implement melody fallback from `other` stem:
+- In `piano_transcription.py`, after the main transcription loop, check if
+  `len(parts['vocals'].notes) < 4`.  If so, collect `other` notes with pitch ≥ 60
+  and re-run them through `clean_notes(role='vocals', ...)`.  Move the survivors
+  to `parts['vocals']` and remove them from `parts['other']`.
+- Run `--mode acoustic` on `fixture-melody-over-chords.wav` to confirm chord
+  recovery improves from 20 % before committing.
 
-2. User can test the current deployment at http://localhost:5173
-   - Upload an audio file and select "Full mix" or "Piano" mode
-   - Bass staccato, fast bass, and quiet bass improvements are live
+Test: `python3 -m uv run --extra dev --extra transcription pytest -q -m 'not integration'`
+at `/Users/malhar/Downloads/AI-Sheet-Music-Creator/backend`.

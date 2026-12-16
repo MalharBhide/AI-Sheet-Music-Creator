@@ -1,0 +1,1313 @@
+{
+  "version": "acoustic-pipeline-trace-v2",
+  "audio": "/tmp/fixtures/fixture-chord-progression.wav",
+  "reference": "/tmp/fixtures/fixture-chord-progression-reference.json",
+  "mode": "full_mix",
+  "detail": "balanced",
+  "transcription_result": {
+    "engine": "Demucs htdemucs + Basic Pitch on isolated sources + Vocadito melody decoder v1 + Accompaniment note verifier v9 (trained note and repeat-attack consensus)",
+    "accompaniment_verification": {
+      "model": "Accompaniment note verifier v9 (trained note and repeat-attack consensus)",
+      "window_candidates": 20,
+      "window_rejections": 1
+    },
+    "bass_verification": null,
+    "tempo_bpm": 100.0,
+    "note_count": 19,
+    "raw_note_count": 19,
+    "key_signature": "C major",
+    "transcription_mode": "full_mix",
+    "timing_offset_seconds": 0.0014514485891239924,
+    "tempo_refinement_bpm": 0.0,
+    "melody_octave_shift": 0,
+    "notes_by_source": {
+      "vocals": {
+        "detected": 0,
+        "score": 0
+      },
+      "bass": {
+        "detected": 0,
+        "score": 0
+      },
+      "other": {
+        "detected": 19,
+        "score": 19
+      }
+    },
+    "support_notes_changed_for_melody": 0,
+    "support_notes_changed_for_bass": 0,
+    "duration_seconds": 19.2,
+    "sources": [
+      "vocals",
+      "bass",
+      "other"
+    ],
+    "warnings": [
+      "Full-song mode makes a piano arrangement from separated vocals, bass and accompaniment. It cannot recover an exact original piano score; review overlapping instruments and missing notes."
+    ]
+  },
+  "trace_bit_identical": true,
+  "stage_count": 17,
+  "stage_names": [
+    "raw_detector_vocals",
+    "raw_detector_bass",
+    "raw_detector_other",
+    "after_clean_vocals",
+    "after_clean_bass",
+    "after_clean_other",
+    "after_arrange_melody_register_vocals",
+    "after_preserve_bass_releases_vocals",
+    "after_preserve_bass_releases_bass",
+    "after_preserve_bass_releases_other",
+    "after_reduce_accompaniment_other",
+    "after_preserve_melody_releases_vocals",
+    "after_preserve_melody_releases_bass",
+    "after_preserve_melody_releases_other",
+    "final_midi_vocals",
+    "final_midi_bass",
+    "final_midi_other"
+  ],
+  "per_stage": {
+    "raw_detector_vocals": {
+      "count": 0,
+      "role": "vocals",
+      "vs_reference": {
+        "precision": null,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": 0,
+        "missing": 24,
+        "extra": 0
+      },
+      "vs_previous_same_role": null,
+      "notes": []
+    },
+    "after_clean_vocals": {
+      "count": 0,
+      "role": "vocals",
+      "vs_reference": {
+        "precision": null,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": 0,
+        "missing": 24,
+        "extra": 0
+      },
+      "vs_previous_same_role": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": 0,
+        "missing": 0,
+        "extra": 0
+      },
+      "notes": []
+    },
+    "after_arrange_melody_register_vocals": {
+      "count": 0,
+      "role": "vocals",
+      "vs_reference": {
+        "precision": null,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": 0,
+        "missing": 24,
+        "extra": 0
+      },
+      "vs_previous_same_role": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": 0,
+        "missing": 0,
+        "extra": 0
+      },
+      "notes": []
+    },
+    "after_preserve_bass_releases_vocals": {
+      "count": 0,
+      "role": "vocals",
+      "vs_reference": {
+        "precision": null,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": 0,
+        "missing": 24,
+        "extra": 0
+      },
+      "vs_previous_same_role": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": 0,
+        "missing": 0,
+        "extra": 0
+      },
+      "notes": []
+    },
+    "after_preserve_melody_releases_vocals": {
+      "count": 0,
+      "role": "vocals",
+      "vs_reference": {
+        "precision": null,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": 0,
+        "missing": 24,
+        "extra": 0
+      },
+      "vs_previous_same_role": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": 0,
+        "missing": 0,
+        "extra": 0
+      },
+      "notes": []
+    },
+    "final_midi_vocals": {
+      "count": 0,
+      "role": "vocals",
+      "vs_reference": {
+        "precision": null,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": 0,
+        "missing": 24,
+        "extra": 0
+      },
+      "vs_previous_same_role": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": 0,
+        "missing": 0,
+        "extra": 0
+      },
+      "notes": []
+    },
+    "raw_detector_bass": {
+      "count": 0,
+      "role": "bass",
+      "vs_reference": {
+        "precision": null,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": 0,
+        "missing": 24,
+        "extra": 0
+      },
+      "vs_previous_same_role": null,
+      "notes": []
+    },
+    "after_clean_bass": {
+      "count": 0,
+      "role": "bass",
+      "vs_reference": {
+        "precision": null,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": 0,
+        "missing": 24,
+        "extra": 0
+      },
+      "vs_previous_same_role": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": 0,
+        "missing": 0,
+        "extra": 0
+      },
+      "notes": []
+    },
+    "after_preserve_bass_releases_bass": {
+      "count": 0,
+      "role": "bass",
+      "vs_reference": {
+        "precision": null,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": 0,
+        "missing": 24,
+        "extra": 0
+      },
+      "vs_previous_same_role": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": 0,
+        "missing": 0,
+        "extra": 0
+      },
+      "notes": []
+    },
+    "after_preserve_melody_releases_bass": {
+      "count": 0,
+      "role": "bass",
+      "vs_reference": {
+        "precision": null,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": 0,
+        "missing": 24,
+        "extra": 0
+      },
+      "vs_previous_same_role": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": 0,
+        "missing": 0,
+        "extra": 0
+      },
+      "notes": []
+    },
+    "final_midi_bass": {
+      "count": 0,
+      "role": "bass",
+      "vs_reference": {
+        "precision": null,
+        "recall": 0.0,
+        "f1": 0.0,
+        "matched": 0,
+        "missing": 24,
+        "extra": 0
+      },
+      "vs_previous_same_role": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": 0,
+        "missing": 0,
+        "extra": 0
+      },
+      "notes": []
+    },
+    "raw_detector_other": {
+      "count": 19,
+      "role": "other",
+      "vs_reference": {
+        "precision": 1.0,
+        "recall": 0.7916666666666666,
+        "f1": 0.8837209302325582,
+        "matched": 19,
+        "missing": 5,
+        "extra": 0
+      },
+      "vs_previous_same_role": null,
+      "notes": [
+        {
+          "pitch": 60,
+          "start": 2.392939229024943,
+          "end": 4.611728798185941,
+          "velocity": 63,
+          "role": "other"
+        },
+        {
+          "pitch": 64,
+          "start": 2.392939229024943,
+          "end": 4.634948752834467,
+          "velocity": 69,
+          "role": "other"
+        },
+        {
+          "pitch": 57,
+          "start": 4.79748843537415,
+          "end": 7.051107936507937,
+          "velocity": 85,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 4.809098412698413,
+          "end": 7.02788798185941,
+          "velocity": 63,
+          "role": "other"
+        },
+        {
+          "pitch": 55,
+          "start": 7.202037641723356,
+          "end": 9.432437188208617,
+          "velocity": 64,
+          "role": "other"
+        },
+        {
+          "pitch": 59,
+          "start": 7.202037641723356,
+          "end": 9.455657142857142,
+          "velocity": 74,
+          "role": "other"
+        },
+        {
+          "pitch": 62,
+          "start": 7.202037641723356,
+          "end": 9.490487074829932,
+          "velocity": 70,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 9.5949768707483,
+          "end": 11.802156462585035,
+          "velocity": 58,
+          "role": "other"
+        },
+        {
+          "pitch": 67,
+          "start": 9.5949768707483,
+          "end": 11.86020634920635,
+          "velocity": 71,
+          "role": "other"
+        },
+        {
+          "pitch": 64,
+          "start": 9.606586848072562,
+          "end": 11.871816326530613,
+          "velocity": 76,
+          "role": "other"
+        },
+        {
+          "pitch": 57,
+          "start": 11.9892,
+          "end": 14.219599546485261,
+          "velocity": 65,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 11.9892,
+          "end": 14.242819501133786,
+          "velocity": 66,
+          "role": "other"
+        },
+        {
+          "pitch": 64,
+          "start": 11.9892,
+          "end": 14.231209523809524,
+          "velocity": 70,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 14.393749206349206,
+          "end": 16.63575873015873,
+          "velocity": 61,
+          "role": "other"
+        },
+        {
+          "pitch": 57,
+          "start": 14.405359183673468,
+          "end": 16.670588662131518,
+          "velocity": 84,
+          "role": "other"
+        },
+        {
+          "pitch": 53,
+          "start": 14.440189115646259,
+          "end": 16.624148752834465,
+          "velocity": 69,
+          "role": "other"
+        },
+        {
+          "pitch": 55,
+          "start": 16.79829841269841,
+          "end": 19.040307936507936,
+          "velocity": 56,
+          "role": "other"
+        },
+        {
+          "pitch": 59,
+          "start": 16.79829841269841,
+          "end": 19.06352789115646,
+          "velocity": 73,
+          "role": "other"
+        },
+        {
+          "pitch": 62,
+          "start": 16.79829841269841,
+          "end": 19.06352789115646,
+          "velocity": 64,
+          "role": "other"
+        }
+      ]
+    },
+    "after_clean_other": {
+      "count": 19,
+      "role": "other",
+      "vs_reference": {
+        "precision": 1.0,
+        "recall": 0.7916666666666666,
+        "f1": 0.8837209302325582,
+        "matched": 19,
+        "missing": 5,
+        "extra": 0
+      },
+      "vs_previous_same_role": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": 19,
+        "missing": 0,
+        "extra": 0
+      },
+      "notes": [
+        {
+          "pitch": 60,
+          "start": 2.4,
+          "end": 4.6499999999999995,
+          "velocity": 63,
+          "role": "other"
+        },
+        {
+          "pitch": 64,
+          "start": 2.4,
+          "end": 4.6499999999999995,
+          "velocity": 69,
+          "role": "other"
+        },
+        {
+          "pitch": 57,
+          "start": 4.8,
+          "end": 7.05,
+          "velocity": 85,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 4.8,
+          "end": 7.05,
+          "velocity": 63,
+          "role": "other"
+        },
+        {
+          "pitch": 55,
+          "start": 7.199999999999999,
+          "end": 9.45,
+          "velocity": 64,
+          "role": "other"
+        },
+        {
+          "pitch": 59,
+          "start": 7.199999999999999,
+          "end": 9.45,
+          "velocity": 74,
+          "role": "other"
+        },
+        {
+          "pitch": 62,
+          "start": 7.199999999999999,
+          "end": 9.45,
+          "velocity": 70,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 9.6,
+          "end": 11.85,
+          "velocity": 58,
+          "role": "other"
+        },
+        {
+          "pitch": 64,
+          "start": 9.6,
+          "end": 11.85,
+          "velocity": 76,
+          "role": "other"
+        },
+        {
+          "pitch": 67,
+          "start": 9.6,
+          "end": 11.85,
+          "velocity": 71,
+          "role": "other"
+        },
+        {
+          "pitch": 57,
+          "start": 11.999999999999998,
+          "end": 14.249999999999998,
+          "velocity": 65,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 11.999999999999998,
+          "end": 14.249999999999998,
+          "velocity": 66,
+          "role": "other"
+        },
+        {
+          "pitch": 64,
+          "start": 11.999999999999998,
+          "end": 14.249999999999998,
+          "velocity": 70,
+          "role": "other"
+        },
+        {
+          "pitch": 53,
+          "start": 14.399999999999999,
+          "end": 16.65,
+          "velocity": 69,
+          "role": "other"
+        },
+        {
+          "pitch": 57,
+          "start": 14.399999999999999,
+          "end": 16.65,
+          "velocity": 84,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 14.399999999999999,
+          "end": 16.65,
+          "velocity": 61,
+          "role": "other"
+        },
+        {
+          "pitch": 55,
+          "start": 16.799999999999997,
+          "end": 19.049999999999997,
+          "velocity": 56,
+          "role": "other"
+        },
+        {
+          "pitch": 59,
+          "start": 16.799999999999997,
+          "end": 19.049999999999997,
+          "velocity": 73,
+          "role": "other"
+        },
+        {
+          "pitch": 62,
+          "start": 16.799999999999997,
+          "end": 19.049999999999997,
+          "velocity": 64,
+          "role": "other"
+        }
+      ]
+    },
+    "after_preserve_bass_releases_other": {
+      "count": 19,
+      "role": "other",
+      "vs_reference": {
+        "precision": 1.0,
+        "recall": 0.7916666666666666,
+        "f1": 0.8837209302325582,
+        "matched": 19,
+        "missing": 5,
+        "extra": 0
+      },
+      "vs_previous_same_role": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": 19,
+        "missing": 0,
+        "extra": 0
+      },
+      "notes": [
+        {
+          "pitch": 60,
+          "start": 2.4,
+          "end": 4.6499999999999995,
+          "velocity": 63,
+          "role": "other"
+        },
+        {
+          "pitch": 64,
+          "start": 2.4,
+          "end": 4.6499999999999995,
+          "velocity": 69,
+          "role": "other"
+        },
+        {
+          "pitch": 57,
+          "start": 4.8,
+          "end": 7.05,
+          "velocity": 85,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 4.8,
+          "end": 7.05,
+          "velocity": 63,
+          "role": "other"
+        },
+        {
+          "pitch": 55,
+          "start": 7.199999999999999,
+          "end": 9.45,
+          "velocity": 64,
+          "role": "other"
+        },
+        {
+          "pitch": 59,
+          "start": 7.199999999999999,
+          "end": 9.45,
+          "velocity": 74,
+          "role": "other"
+        },
+        {
+          "pitch": 62,
+          "start": 7.199999999999999,
+          "end": 9.45,
+          "velocity": 70,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 9.6,
+          "end": 11.85,
+          "velocity": 58,
+          "role": "other"
+        },
+        {
+          "pitch": 64,
+          "start": 9.6,
+          "end": 11.85,
+          "velocity": 76,
+          "role": "other"
+        },
+        {
+          "pitch": 67,
+          "start": 9.6,
+          "end": 11.85,
+          "velocity": 71,
+          "role": "other"
+        },
+        {
+          "pitch": 57,
+          "start": 11.999999999999998,
+          "end": 14.249999999999998,
+          "velocity": 65,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 11.999999999999998,
+          "end": 14.249999999999998,
+          "velocity": 66,
+          "role": "other"
+        },
+        {
+          "pitch": 64,
+          "start": 11.999999999999998,
+          "end": 14.249999999999998,
+          "velocity": 70,
+          "role": "other"
+        },
+        {
+          "pitch": 53,
+          "start": 14.399999999999999,
+          "end": 16.65,
+          "velocity": 69,
+          "role": "other"
+        },
+        {
+          "pitch": 57,
+          "start": 14.399999999999999,
+          "end": 16.65,
+          "velocity": 84,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 14.399999999999999,
+          "end": 16.65,
+          "velocity": 61,
+          "role": "other"
+        },
+        {
+          "pitch": 55,
+          "start": 16.799999999999997,
+          "end": 19.049999999999997,
+          "velocity": 56,
+          "role": "other"
+        },
+        {
+          "pitch": 59,
+          "start": 16.799999999999997,
+          "end": 19.049999999999997,
+          "velocity": 73,
+          "role": "other"
+        },
+        {
+          "pitch": 62,
+          "start": 16.799999999999997,
+          "end": 19.049999999999997,
+          "velocity": 64,
+          "role": "other"
+        }
+      ]
+    },
+    "after_reduce_accompaniment_other": {
+      "count": 19,
+      "role": "other",
+      "vs_reference": {
+        "precision": 1.0,
+        "recall": 0.7916666666666666,
+        "f1": 0.8837209302325582,
+        "matched": 19,
+        "missing": 5,
+        "extra": 0
+      },
+      "vs_previous_same_role": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": 19,
+        "missing": 0,
+        "extra": 0
+      },
+      "notes": [
+        {
+          "pitch": 60,
+          "start": 2.4,
+          "end": 4.6499999999999995,
+          "velocity": 63,
+          "role": "other"
+        },
+        {
+          "pitch": 64,
+          "start": 2.4,
+          "end": 4.6499999999999995,
+          "velocity": 69,
+          "role": "other"
+        },
+        {
+          "pitch": 57,
+          "start": 4.8,
+          "end": 7.05,
+          "velocity": 85,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 4.8,
+          "end": 7.05,
+          "velocity": 63,
+          "role": "other"
+        },
+        {
+          "pitch": 55,
+          "start": 7.199999999999999,
+          "end": 9.45,
+          "velocity": 64,
+          "role": "other"
+        },
+        {
+          "pitch": 59,
+          "start": 7.199999999999999,
+          "end": 9.45,
+          "velocity": 74,
+          "role": "other"
+        },
+        {
+          "pitch": 62,
+          "start": 7.199999999999999,
+          "end": 9.45,
+          "velocity": 70,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 9.6,
+          "end": 11.85,
+          "velocity": 58,
+          "role": "other"
+        },
+        {
+          "pitch": 64,
+          "start": 9.6,
+          "end": 11.85,
+          "velocity": 76,
+          "role": "other"
+        },
+        {
+          "pitch": 67,
+          "start": 9.6,
+          "end": 11.85,
+          "velocity": 71,
+          "role": "other"
+        },
+        {
+          "pitch": 57,
+          "start": 11.999999999999998,
+          "end": 14.249999999999998,
+          "velocity": 65,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 11.999999999999998,
+          "end": 14.249999999999998,
+          "velocity": 66,
+          "role": "other"
+        },
+        {
+          "pitch": 64,
+          "start": 11.999999999999998,
+          "end": 14.249999999999998,
+          "velocity": 70,
+          "role": "other"
+        },
+        {
+          "pitch": 53,
+          "start": 14.399999999999999,
+          "end": 16.65,
+          "velocity": 69,
+          "role": "other"
+        },
+        {
+          "pitch": 57,
+          "start": 14.399999999999999,
+          "end": 16.65,
+          "velocity": 84,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 14.399999999999999,
+          "end": 16.65,
+          "velocity": 61,
+          "role": "other"
+        },
+        {
+          "pitch": 55,
+          "start": 16.799999999999997,
+          "end": 19.049999999999997,
+          "velocity": 56,
+          "role": "other"
+        },
+        {
+          "pitch": 59,
+          "start": 16.799999999999997,
+          "end": 19.049999999999997,
+          "velocity": 73,
+          "role": "other"
+        },
+        {
+          "pitch": 62,
+          "start": 16.799999999999997,
+          "end": 19.049999999999997,
+          "velocity": 64,
+          "role": "other"
+        }
+      ]
+    },
+    "after_preserve_melody_releases_other": {
+      "count": 19,
+      "role": "other",
+      "vs_reference": {
+        "precision": 1.0,
+        "recall": 0.7916666666666666,
+        "f1": 0.8837209302325582,
+        "matched": 19,
+        "missing": 5,
+        "extra": 0
+      },
+      "vs_previous_same_role": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": 19,
+        "missing": 0,
+        "extra": 0
+      },
+      "notes": [
+        {
+          "pitch": 60,
+          "start": 2.4,
+          "end": 4.6499999999999995,
+          "velocity": 63,
+          "role": "other"
+        },
+        {
+          "pitch": 64,
+          "start": 2.4,
+          "end": 4.6499999999999995,
+          "velocity": 69,
+          "role": "other"
+        },
+        {
+          "pitch": 57,
+          "start": 4.8,
+          "end": 7.05,
+          "velocity": 85,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 4.8,
+          "end": 7.05,
+          "velocity": 63,
+          "role": "other"
+        },
+        {
+          "pitch": 55,
+          "start": 7.199999999999999,
+          "end": 9.45,
+          "velocity": 64,
+          "role": "other"
+        },
+        {
+          "pitch": 59,
+          "start": 7.199999999999999,
+          "end": 9.45,
+          "velocity": 74,
+          "role": "other"
+        },
+        {
+          "pitch": 62,
+          "start": 7.199999999999999,
+          "end": 9.45,
+          "velocity": 70,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 9.6,
+          "end": 11.85,
+          "velocity": 58,
+          "role": "other"
+        },
+        {
+          "pitch": 64,
+          "start": 9.6,
+          "end": 11.85,
+          "velocity": 76,
+          "role": "other"
+        },
+        {
+          "pitch": 67,
+          "start": 9.6,
+          "end": 11.85,
+          "velocity": 71,
+          "role": "other"
+        },
+        {
+          "pitch": 57,
+          "start": 11.999999999999998,
+          "end": 14.249999999999998,
+          "velocity": 65,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 11.999999999999998,
+          "end": 14.249999999999998,
+          "velocity": 66,
+          "role": "other"
+        },
+        {
+          "pitch": 64,
+          "start": 11.999999999999998,
+          "end": 14.249999999999998,
+          "velocity": 70,
+          "role": "other"
+        },
+        {
+          "pitch": 53,
+          "start": 14.399999999999999,
+          "end": 16.65,
+          "velocity": 69,
+          "role": "other"
+        },
+        {
+          "pitch": 57,
+          "start": 14.399999999999999,
+          "end": 16.65,
+          "velocity": 84,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 14.399999999999999,
+          "end": 16.65,
+          "velocity": 61,
+          "role": "other"
+        },
+        {
+          "pitch": 55,
+          "start": 16.799999999999997,
+          "end": 19.049999999999997,
+          "velocity": 56,
+          "role": "other"
+        },
+        {
+          "pitch": 59,
+          "start": 16.799999999999997,
+          "end": 19.049999999999997,
+          "velocity": 73,
+          "role": "other"
+        },
+        {
+          "pitch": 62,
+          "start": 16.799999999999997,
+          "end": 19.049999999999997,
+          "velocity": 64,
+          "role": "other"
+        }
+      ]
+    },
+    "final_midi_other": {
+      "count": 19,
+      "role": "other",
+      "vs_reference": {
+        "precision": 1.0,
+        "recall": 0.7916666666666666,
+        "f1": 0.8837209302325582,
+        "matched": 19,
+        "missing": 5,
+        "extra": 0
+      },
+      "vs_previous_same_role": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": 19,
+        "missing": 0,
+        "extra": 0
+      },
+      "notes": [
+        {
+          "pitch": 60,
+          "start": 2.4,
+          "end": 4.6499999999999995,
+          "velocity": 50,
+          "role": "other"
+        },
+        {
+          "pitch": 64,
+          "start": 2.4,
+          "end": 4.6499999999999995,
+          "velocity": 54,
+          "role": "other"
+        },
+        {
+          "pitch": 57,
+          "start": 4.8,
+          "end": 7.05,
+          "velocity": 64,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 4.8,
+          "end": 7.05,
+          "velocity": 50,
+          "role": "other"
+        },
+        {
+          "pitch": 55,
+          "start": 7.199999999999999,
+          "end": 9.45,
+          "velocity": 51,
+          "role": "other"
+        },
+        {
+          "pitch": 59,
+          "start": 7.199999999999999,
+          "end": 9.45,
+          "velocity": 57,
+          "role": "other"
+        },
+        {
+          "pitch": 62,
+          "start": 7.199999999999999,
+          "end": 9.45,
+          "velocity": 55,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 9.6,
+          "end": 11.85,
+          "velocity": 47,
+          "role": "other"
+        },
+        {
+          "pitch": 64,
+          "start": 9.6,
+          "end": 11.85,
+          "velocity": 58,
+          "role": "other"
+        },
+        {
+          "pitch": 67,
+          "start": 9.6,
+          "end": 11.85,
+          "velocity": 55,
+          "role": "other"
+        },
+        {
+          "pitch": 57,
+          "start": 11.999999999999998,
+          "end": 14.249999999999998,
+          "velocity": 52,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 11.999999999999998,
+          "end": 14.249999999999998,
+          "velocity": 52,
+          "role": "other"
+        },
+        {
+          "pitch": 64,
+          "start": 11.999999999999998,
+          "end": 14.249999999999998,
+          "velocity": 55,
+          "role": "other"
+        },
+        {
+          "pitch": 53,
+          "start": 14.399999999999999,
+          "end": 16.65,
+          "velocity": 54,
+          "role": "other"
+        },
+        {
+          "pitch": 57,
+          "start": 14.399999999999999,
+          "end": 16.65,
+          "velocity": 63,
+          "role": "other"
+        },
+        {
+          "pitch": 60,
+          "start": 14.399999999999999,
+          "end": 16.65,
+          "velocity": 49,
+          "role": "other"
+        },
+        {
+          "pitch": 55,
+          "start": 16.799999999999997,
+          "end": 19.049999999999997,
+          "velocity": 46,
+          "role": "other"
+        },
+        {
+          "pitch": 59,
+          "start": 16.799999999999997,
+          "end": 19.049999999999997,
+          "velocity": 56,
+          "role": "other"
+        },
+        {
+          "pitch": 62,
+          "start": 16.799999999999997,
+          "end": 19.049999999999997,
+          "velocity": 51,
+          "role": "other"
+        }
+      ]
+    }
+  },
+  "final_overall_vs_reference": {
+    "precision": 1.0,
+    "recall": 0.7916666666666666,
+    "f1": 0.8837209302325582,
+    "matched": 19,
+    "missing": 5,
+    "extra": 0
+  },
+  "final_chord_recovery": {
+    "reference_chord_groups": 8,
+    "recovered": 8,
+    "recovery_rate": 1.0
+  },
+  "final_left_staff_vs_reference": {
+    "precision": 1.0,
+    "recall": 0.8,
+    "f1": 0.888888888888889,
+    "matched": 8,
+    "missing": 2,
+    "extra": 0
+  },
+  "final_right_staff_vs_reference": {
+    "precision": 1.0,
+    "recall": 0.7857142857142857,
+    "f1": 0.88,
+    "matched": 11,
+    "missing": 3,
+    "extra": 0
+  },
+  "final_onset_errors": {
+    "count": 19,
+    "mean_ms": 0.0,
+    "median_ms": 0.0,
+    "p90_ms": 0.0
+  },
+  "final_duration_errors": {
+    "count": 19,
+    "mean_ms": -30.0,
+    "median_ms": -30.0,
+    "p90_ms": -30.0
+  },
+  "per_role_final_vs_combined_reference": {
+    "vocals": {
+      "precision": null,
+      "recall": 0.0,
+      "f1": 0.0,
+      "matched": 0,
+      "missing": 24,
+      "extra": 0
+    },
+    "bass": {
+      "precision": null,
+      "recall": 0.0,
+      "f1": 0.0,
+      "matched": 0,
+      "missing": 24,
+      "extra": 0
+    },
+    "other": {
+      "precision": 1.0,
+      "recall": 0.7916666666666666,
+      "f1": 0.8837209302325582,
+      "matched": 19,
+      "missing": 5,
+      "extra": 0
+    }
+  },
+  "per_role_final_vs_role_reference": {
+    "vocals": {
+      "precision": null,
+      "recall": 0.0,
+      "f1": 0.0,
+      "matched": 0,
+      "missing": 24,
+      "extra": 0
+    },
+    "bass": {
+      "precision": null,
+      "recall": 0.0,
+      "f1": 0.0,
+      "matched": 0,
+      "missing": 24,
+      "extra": 0
+    },
+    "other": {
+      "precision": 1.0,
+      "recall": 0.7916666666666666,
+      "f1": 0.8837209302325582,
+      "matched": 19,
+      "missing": 5,
+      "extra": 0
+    }
+  },
+  "source_sha256": {
+    "diagnose_transcription_pipeline.py": "956c0f2917da1c47cc063d01bf69f9040e6dc2662b241fee5ba8b6e4c77dc7e2",
+    "audio_analysis.py": "ea3442ee9c00de8deb43737c935ca17abece4a7ed96f226c05ab021a28386e23",
+    "piano_transcription.py": "acf36dcba063a71363baff0c07578606123917f8aa45d2e37a224684abb340ab"
+  },
+  "no_user_audio": true,
+  "no_training": true,
+  "no_saved_scores": true
+}
