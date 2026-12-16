@@ -204,9 +204,10 @@ def test_full_mix_uses_separate_sources_discards_drums_and_keeps_roles(
     monkeypatch.setattr(source_separation, 'StemSeparator', Separator)
     # This test isolates routing and cleanup; the trained decoder is exercised
     # separately with real acoustic arrays and in native integration tests.
+    # Provide ≥3 notes so the melody fallback does not fire in this routing test.
     class VocalModel:
         def predict(self, path, acoustic, bpm):
-            return midi(note(72, 0, .4), note(74, .5, .9))
+            return midi(note(72, 0, .4), note(74, .5, .9), note(76, 1.0, 1.4))
 
     monkeypatch.setattr(vocal_melody, 'VocalMelody', VocalModel)
     class NoteVerifier:
@@ -342,7 +343,7 @@ def test_full_mix_uses_separate_sources_discards_drums_and_keeps_roles(
     assert len(fake_inference.calls) == 3
     result = fake_inference.pretty_midi.PrettyMIDI(str(output))
     assert [part.name for part in result.instruments] == ['Vocals', 'Bass', 'Other']
-    assert [len(part.notes) for part in result.instruments] == [2, 1, 2]
+    assert [len(part.notes) for part in result.instruments] == [3, 1, 2]
     assert report['sources'] == ['vocals', 'bass', 'other']
     assert report['engine'].startswith('Demucs htdemucs')
     assert report['accompaniment_verification'] == {

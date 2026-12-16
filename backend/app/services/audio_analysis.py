@@ -554,6 +554,8 @@ def _accompaniment_score(item, all_candidates, scoring, duration_cap=2.0):
 
 def reduce_accompaniment(notes: list, *, detail: str, melody: list | None = None,
                          scoring: str = _SCORING_DURATION_X_VEL,
+                         harmonic_analyzer=None,
+                         voice_limit: int | None = None,
                          _trace=None) -> list:
     """Choose complete supporting lines without stealing a held note's release.
 
@@ -566,10 +568,17 @@ def reduce_accompaniment(notes: list, *, detail: str, melody: list | None = None
     Balanced arrangements keep two supporting voices below an available melody;
     the separate bass and melody are never reduced here. This is arrangement,
     not a new claim about which detected pitches are correct.
+
+    harmonic_analyzer, when provided (and detail='balanced' and melody is not None),
+    applies chord-tone weighting: chord tones get ×1.2 weight, non-chord tones ×0.5.
+    voice_limit overrides the default computed limit when provided.
     """
     import pretty_midi
 
-    limit = 5 if detail == 'detailed' else 2 if melody else 3
+    if voice_limit is not None:
+        limit = voice_limit
+    else:
+        limit = 5 if detail == 'detailed' else 2 if melody else 3
     backing = remove_melody_octave_doublings(notes, melody) if detail == 'balanced' and melody else notes
     candidates = sorted(backing, key=lambda n: (n.end, n.start, n.pitch))
     if detail == 'balanced' and melody:
@@ -589,6 +598,8 @@ def reduce_accompaniment(notes: list, *, detail: str, melody: list | None = None
         peak = max(peak, active)
     selected = candidates if peak <= limit else []
     remaining = [] if peak <= limit else candidates
+    use_harmonic = (harmonic_analyzer is not None and detail == 'balanced'
+                    and (melody is not None or voice_limit is not None))
     for _ in range(limit):
         candidates = remaining
         if not candidates:
@@ -598,8 +609,14 @@ def reduce_accompaniment(notes: list, *, detail: str, melody: list | None = None
         predecessors, take = [], []
         for index, item in enumerate(candidates):
             previous = bisect_right(ends, item.start, hi=index)
-            score = scores[previous] + _accompaniment_score(
-                item, candidates, scoring)
+            base = _accompaniment_score(item, candidates, scoring)
+            if use_harmonic:
+                mid = item.start + (item.end - item.start) / 2
+                if harmonic_analyzer.is_chord_tone(item.pitch, mid):
+                    base *= 1.2
+                else:
+                    base *= 0.5
+            score = scores[previous] + base
             predecessors.append(previous)
             take.append(score > scores[-1])
             scores.append(max(scores[-1], score))

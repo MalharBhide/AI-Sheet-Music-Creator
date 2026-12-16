@@ -312,6 +312,19 @@ def transcribe(audio_path: Path, midi_path: Path, options: ScoreOptions, *,
             separator = StemSeparator()
             roles = ["vocals", "bass", "other"]
             warnings.append("Full-song mode makes a piano arrangement from separated vocals, bass and accompaniment. It cannot recover an exact original piano score; review overlapping instruments and missing notes.")
+    # Build the harmonic analyzer once from the full source audio (stereo OK).
+    # This gives the richest harmonic signal for chord-tone filtering and is
+    # constructed before separation so it reflects the complete mix.
+    harmonic_analyzer = None
+    if mode == "full_mix" and detail == "balanced":
+        try:
+            from app.services.harmonic_analysis import HarmonicAnalyzer
+
+            harmonic_analyzer = HarmonicAnalyzer(audio_path)
+        except Exception:
+            # Harmonic analysis is optional; silently skip if librosa is absent
+            # or the file is too short / silent.
+            pass
     parts = {role: pretty_midi.Instrument(program=0, name=role.title()) for role in roles}
     boundaries = {role: {} for role in roles}
     duration = sf.info(str(audio_path)).duration
@@ -380,7 +393,39 @@ def transcribe(audio_path: Path, midi_path: Path, options: ScoreOptions, *,
     melody_shift = 0
     support_changes = 0
     bass_support_changes = 0
+    melody_source = "vocals"
+    other_voice_limit = None
     if mode == "full_mix":
+        # Melody fallback: when Demucs routes melody to the `other` stem instead
+        # of `vocals`, the vocals part is empty.  Extract high `other` notes and
+        # re-run them through the monophonic vocal cleaner to recover the melody.
+        if len(parts['vocals'].notes) < 3:
+            other_high = [n for n in parts['other'].notes if n.pitch >= 60]
+            fallback_notes = clean_notes(
+                other_high, role='vocals', detail=detail,
+                tempo_bpm=bpm, grid=options.grid,
+            )
+            if fallback_notes:
+                melody_source = "other"
+                parts['vocals'].notes = fallback_notes
+                # Remove the exact melody notes from `other` to avoid double-counting,
+                # while keeping other chord tones at the same onset.
+                # Both the input (from clean_notes role='other') and the output
+                # (from clean_notes role='vocals') share the same quantization step
+                # (same bpm + grid), so (pitch, quantized_start) keys match exactly.
+                fallback_keys = {(n.pitch, round(n.start, 6)) for n in fallback_notes}
+                parts['other'].notes = [
+                    n for n in parts['other'].notes
+                    if (n.pitch, round(n.start, 6)) not in fallback_keys
+                ]
+                # Melody now came from `other`, so keep up to 2 backing voices from
+                # the same stem (covering the remaining chord tones after melody removal).
+                other_voice_limit = 2
+                retained['vocals']['score'] = len(parts['vocals'].notes)
+                retained['other']['score'] = len(parts['other'].notes)
+                if _stage_trace is not None:
+                    _stage_trace("after_melody_fallback_vocals", list(parts['vocals'].notes))
+                    _stage_trace("after_melody_fallback_other", list(parts['other'].notes))
         melody_shift = arrange_melody_register(parts)
         if _stage_trace is not None:
             _stage_trace("after_arrange_melody_register_vocals",
@@ -391,8 +436,16 @@ def transcribe(audio_path: Path, midi_path: Path, options: ScoreOptions, *,
         if _stage_trace is not None:
             for role, part in parts.items():
                 _stage_trace(f"after_preserve_bass_releases_{role}", list(part.notes))
+        # When the melody was extracted from `other` via fallback, we do NOT filter
+        # remaining `other` notes to those below the melody, because the extracted
+        # melody may be one of several chord tones rather than the highest note.
+        # Passing melody=None disables the pitch-filter while voice_limit still
+        # caps the number of backing voices.
+        melody_for_reduce = None if melody_source == 'other' else parts['vocals'].notes
         parts['other'].notes = reduce_accompaniment(
-            parts['other'].notes, detail=detail, melody=parts['vocals'].notes,
+            parts['other'].notes, detail=detail, melody=melody_for_reduce,
+            harmonic_analyzer=harmonic_analyzer,
+            voice_limit=other_voice_limit,
             _trace=(lambda ns: _stage_trace("after_reduce_accompaniment_other", ns))
             if _stage_trace is not None else None,
         )
@@ -449,4 +502,5 @@ def transcribe(audio_path: Path, midi_path: Path, options: ScoreOptions, *,
             "melody_octave_shift": melody_shift // 12, "notes_by_source": retained,
             "support_notes_changed_for_melody": support_changes,
             "support_notes_changed_for_bass": bass_support_changes,
+            "melody_source": melody_source,
             "duration_seconds": duration, "sources": list(parts), "warnings": warnings}
