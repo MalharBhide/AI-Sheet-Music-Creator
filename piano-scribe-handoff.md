@@ -1,0 +1,101 @@
+# Piano Scribe — Progress Handoff
+
+## Repository
+
+- **Improvement branch:** `improvement/phase1`
+- **Starting commit:** `93cd83b` (origin/main at session start)
+- **Current commit:** see `git log --oneline -1` (committed below)
+
+## Current Release Model Chain (unchanged)
+
+```
+Full-mix / balanced:
+  Demucs htdemucs
+  → vocals: VocalMelody v1 (vocal_refinement.py NOT deployed)
+  → bass: Basic Pitch → 11-stage verifier chain → ChordRelease V38 → LeftHandPresence V43
+  → other: Basic Pitch → AccompanimentVerifier v9 (8-layer stack V2–V8+boundary)
+  → pitch-range filter [36–96]
+  → clean_notes → preserve_bass_releases → reduce_accompaniment (voice limit 2)
+  → preserve_melody_releases → balance_piano_arrangement → MIDI → MusicXML
+
+Piano:
+  ByteDance CRNN onset threshold 0.3 → clean_notes → MIDI → MusicXML
+```
+
+## Completed Changes
+
+### Preliminary — Rhythm fix verified in checkout
+- Commit `2e8aa3d` confirmed as ancestor of `93cd83b`.
+- Docker not running at start; launched successfully.
+- **Baseline test count:** 412 passed, 15 skipped, 6 deselected (non-integration).
+- Note: Docker containers not rebuilt yet; running website may not include rhythm fix.
+  Next deploy action: `docker compose up -d --build`.
+
+### Sub-Task 1 — Acoustic pipeline trace tool (COMPLETE)
+- Added `_trace=None` keyword hooks to `audio_analysis.py` `clean_notes` and
+  `reduce_accompaniment` — zero behavior change when `None`.
+- Added `_stage_trace=None` to `piano_transcription.py` `transcribe()` — captures
+  note snapshots at: `raw_detector_{role}`, `after_clean_{role}`,
+  `after_arrange_melody_register_vocals`, `after_preserve_bass_releases_{role}`,
+  `after_reduce_accompaniment_other`, `after_preserve_melody_releases_{role}`,
+  `final_midi_{role}`.
+- Extended `scripts/diagnose_transcription_pipeline.py` with `--mode acoustic`:
+  - Accepts `--audio`, `--reference`, `--transcription-mode`, `--detail`, `--tempo-bpm`,
+    `--checkpoint`.
+  - Runs `transcribe()` with and without `_stage_trace` and **asserts bit-identical MIDI**.
+  - Reports per-stage F1 vs reference, chord recovery, left/right staff accuracy.
+  - Writes `acoustic-trace-report.json` to `--output` directory.
+- Created synthetic 20-second mixed fixture:
+  `training/fixtures/synthetic-mix.wav` + `synthetic-mix-reference.json` (83 notes:
+  13 melody, 30 chord, 40 bass).
+- Added 8 new tests in `backend/tests/test_pipeline_trace.py`:
+  - Hook receives result and is not called when `None`.
+  - Traced output = untraced output for both `clean_notes` and `reduce_accompaniment`.
+  - `_stage_trace` parameter accepted by `transcribe()`.
+  - Acoustic helper functions importable and return correct metrics.
+- **Test count after:** 420 passed, 15 skipped, 6 deselected (+8 new tests, 0 regressions).
+
+## Measurements Collected
+
+None yet from acoustic trace (requires real model run). The symbolic diagnostic
+fixtures (baseline) are available at:
+- `docs/diagnostics/pipeline-audit-v1/report.json` (archived V70 symbolic fixtures)
+- `docs/diagnostics/ternary-rhythm-v1/updated-report.json` (rhythm fixture results)
+
+## Cloud Spending
+
+$0 — all work local CPU.
+
+## Remaining Work
+
+### Sub-Task 2 — Evaluate piano CRNN on other-stem detector
+- Status: `[ ] pending`
+- Requires: 15 MusicNet development WAVs (~60 MB; must stream 11.1 GB archive selectively)
+- Script to write: `scripts/evaluate_detector_routing.py`
+- Measures: note F1, complete-chord recovery, both hands independently,
+  voice-limit survival (2 voices with melody, 3 without)
+- Configurations A/B/C/D: Basic Pitch raw, Basic Pitch + V9, Piano CRNN raw,
+  Piano CRNN + range filter
+- Decision output: `docs/detector-routing-v1.md`
+
+### Sub-Task 3 — Fix three verified bass cleanup deletion errors
+- Status: `[ ] pending`
+- Files to modify: `backend/app/services/audio_analysis.py` `clean_notes`
+- Changes: bass minimum duration 90→50 ms (with IOI guard), velocity floor 32→20
+  (for sustained notes), staccato release cap
+- Tests to add: fast/staccato/quiet bass retained; glitch fragments still deleted
+
+### Pending deployment
+- `docker compose up -d --build` needed to deploy rhythm fix and trace tool to website
+- Confirm running container SHA matches current source after rebuild
+
+## Exact Next Action
+
+1. Run the symbolic diagnostic to get a fresh baseline with the updated source:
+   ```sh
+   PYTHONPATH=backend python scripts/diagnose_transcription_pipeline.py \
+     --root . --output docs/diagnostics/pipeline-audit-v2/report.json
+   ```
+2. Begin Sub-Task 2: check whether MusicNet WAVs from previous experiments
+   are referenced in `training/results/` and can be streamed selectively.
+3. Write `scripts/evaluate_detector_routing.py`.

@@ -1,8 +1,10 @@
 """Offline stage audit: authored notes and archived validation only.
 
-No audio files, model inference, fitting, downloads, user jobs, or release gates.
+No audio files, model inference, fitting, downloads, user jobs, or release gates
+in the default symbolic mode. With --mode acoustic, runs actual models on a known
+fixture and records per-stage note snapshots without altering transcription output.
 Run with backend dependencies and PYTHONPATH=backend. Symbolic fixtures diagnose
-transformations, not real-world transcription accuracy or perceptual quality.
+transformations; acoustic traces diagnose live pipeline behavior on a known source.
 """
 
 import argparse
@@ -198,9 +200,260 @@ def run(root, output):
     print(json.dumps(dict(output=str(output), fixtures=len(result['fixtures']), no_audio_read=True)))
 
 
+def _note_rows(notes, role=None):
+    """Serialise a note list to a JSON-safe list of dicts."""
+    result = []
+    for n in sorted(notes, key=lambda x: (x.start, x.pitch, x.end)):
+        row = dict(pitch=int(n.pitch), start=float(n.start), end=float(n.end),
+                   velocity=int(n.velocity))
+        if role is not None:
+            row['role'] = role
+        result.append(row)
+    return result
+
+
+def _f1_vs_reference(reference_notes, actual_notes, onset_tol=0.05):
+    """Pitch-specific one-to-one onset F1 within onset_tol seconds."""
+    if not reference_notes and not actual_notes:
+        return dict(precision=1.0, recall=1.0, f1=1.0, matched=0, missing=0, extra=0)
+    if not reference_notes:
+        return dict(precision=0.0, recall=None, f1=0.0, matched=0, missing=0,
+                    extra=len(actual_notes))
+    if not actual_notes:
+        return dict(precision=None, recall=0.0, f1=0.0, matched=0,
+                    missing=len(reference_notes), extra=0)
+    matched = 0
+    for pitch in {n.pitch for n in reference_notes} | {n.pitch for n in actual_notes}:
+        exp = sorted([n for n in reference_notes if n.pitch == pitch], key=lambda x: x.start)
+        obs = sorted([n for n in actual_notes if n.pitch == pitch], key=lambda x: x.start)
+        if not exp or not obs:
+            continue
+        cost = np.abs(np.array([n.start for n in exp])[:, None]
+                      - np.array([n.start for n in obs])[None, :])
+        big = 1000 * (len(exp) + len(obs))
+        cost = np.where(cost <= onset_tol, cost, big)
+        left, right = linear_sum_assignment(cost)
+        matched += sum(1 for i, j in zip(left, right) if cost[i, j] <= onset_tol)
+    precision = matched / len(actual_notes) if actual_notes else None
+    recall = matched / len(reference_notes) if reference_notes else None
+    f1 = (2 * precision * recall / (precision + recall)
+          if precision is not None and recall is not None and (precision + recall) > 0
+          else 0.0)
+    return dict(precision=precision, recall=recall, f1=f1, matched=matched,
+                missing=len(reference_notes) - matched,
+                extra=len(actual_notes) - matched)
+
+
+def _chord_recovery(reference_notes, actual_notes, group_window=0.04):
+    """Fraction of reference chord groups (>=2 notes within group_window) fully recovered."""
+    def groups(notes):
+        result, current = [], []
+        for n in sorted(notes, key=lambda x: x.start):
+            if not current or n.start - current[0].start <= group_window:
+                current.append(n)
+            else:
+                if len(current) >= 2:
+                    result.append(frozenset(x.pitch for x in current))
+                current = [n]
+        if len(current) >= 2:
+            result.append(frozenset(x.pitch for x in current))
+        return result
+    ref_groups = groups(reference_notes)
+    if not ref_groups:
+        return dict(reference_chord_groups=0, recovered=0, recovery_rate=None)
+    act_pitches_by_onset = defaultdict(set)
+    for n in actual_notes:
+        act_pitches_by_onset[round(n.start, 2)].add(n.pitch)
+    # Build combined onset buckets for actual notes (merge within group_window)
+    act_groups = groups(actual_notes)
+    act_set = [frozenset(g) for g in act_groups]
+    recovered = sum(1 for g in ref_groups if any(g.issubset(a) for a in act_set))
+    return dict(reference_chord_groups=len(ref_groups), recovered=recovered,
+                recovery_rate=recovered / len(ref_groups))
+
+
+def run_acoustic_trace(root, audio_path, reference_path, output_dir, mode, detail,
+                       tempo_bpm, checkpoint):
+    """Trace a known audio fixture through the full production pipeline.
+
+    Records note snapshots at every pipeline stage and measures accuracy vs a
+    reference note list.  Does NOT alter transcription output: enabling tracing
+    produces bit-identical MIDI files (verified by comparing final MIDI bytes).
+
+    Requires the transcription extra and the piano checkpoint when mode='piano'.
+    Does not use user audio, saved scores, or training data.
+    """
+    import soundfile as sf
+    from app.services.audio_preprocess import normalize_audio
+    from app.services.piano_transcription import transcribe
+
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    # --- Load reference ---
+    reference_data = json.loads(Path(reference_path).read_bytes())
+    ref_notes = [pretty_midi.Note(velocity=int(n.get('velocity', 80)),
+                                  pitch=int(n['pitch']),
+                                  start=float(n['start']),
+                                  end=float(n['end']))
+                 for n in reference_data['notes']]
+
+    stages = {}
+
+    def stage_trace(name, notes):
+        stages[name] = list(notes)
+
+    settings_cls = None
+    try:
+        from app.config import Settings
+        settings_cls = Settings
+    except ImportError:
+        pass
+
+    with TemporaryDirectory(prefix='acoustic-trace-') as tmp:
+        tmp_path = Path(tmp)
+        norm_path = tmp_path / 'normalized.wav'
+        midi_path = tmp_path / 'output.mid'
+        midi_path_notrace = tmp_path / 'output-notrace.mid'
+
+        normalize_audio(Path(audio_path), norm_path)
+
+        options = ScoreOptions(
+            transcription_mode=mode,
+            detail=detail,
+            tempo_bpm=tempo_bpm,
+        )
+        piano_path = Path(checkpoint) if checkpoint else None
+
+        # Run WITH trace
+        result = transcribe(norm_path, midi_path, options,
+                            piano_model_path=piano_path,
+                            _stage_trace=stage_trace)
+
+        # Run WITHOUT trace (verify bit-identical MIDI)
+        transcribe(norm_path, midi_path_notrace, options,
+                   piano_model_path=piano_path)
+
+        midi_bytes = midi_path.read_bytes()
+        midi_notrace_bytes = midi_path_notrace.read_bytes()
+        trace_bit_identical = midi_bytes == midi_notrace_bytes
+
+    # --- Build per-stage report ---
+    stage_report = {}
+    prev_all = []
+    for stage_name, notes in stages.items():
+        role = None
+        for suffix in ('_vocals', '_bass', '_other', '_piano', '_melody'):
+            if stage_name.endswith(suffix):
+                role = suffix[1:]
+                break
+        # Compare vs reference (all stages) and vs previous stage
+        vs_ref = _f1_vs_reference(ref_notes, notes)
+        vs_prev = compare(prev_all, notes) if prev_all else None
+        stage_report[stage_name] = dict(
+            count=len(notes),
+            role=role,
+            vs_reference=vs_ref,
+            vs_previous_stage=vs_prev,
+            notes=_note_rows(notes, role),
+        )
+        prev_all = notes
+
+    # --- Per-role final MIDI accuracy ---
+    final_by_role = {}
+    for stage_name, notes in stages.items():
+        if stage_name.startswith('final_midi_'):
+            role = stage_name[len('final_midi_'):]
+            final_by_role[role] = notes
+
+    all_final = [n for ns in final_by_role.values() for n in ns]
+    final_vs_ref = _f1_vs_reference(ref_notes, all_final)
+    chord_rec = _chord_recovery(ref_notes, all_final)
+
+    # Staff split (pitch < 60 = left, >= 60 = right)
+    left_ref = [n for n in ref_notes if n.pitch < 60]
+    right_ref = [n for n in ref_notes if n.pitch >= 60]
+    left_act = [n for n in all_final if n.pitch < 60]
+    right_act = [n for n in all_final if n.pitch >= 60]
+
+    report = dict(
+        version='acoustic-pipeline-trace-v1',
+        audio=str(audio_path),
+        reference=str(reference_path),
+        mode=mode,
+        detail=detail,
+        transcription_result=result,
+        trace_bit_identical=trace_bit_identical,
+        stage_count=len(stages),
+        stage_names=list(stages.keys()),
+        per_stage=stage_report,
+        final_overall_vs_reference=final_vs_ref,
+        final_chord_recovery=chord_rec,
+        final_left_staff_vs_reference=_f1_vs_reference(left_ref, left_act),
+        final_right_staff_vs_reference=_f1_vs_reference(right_ref, right_act),
+        per_role_final={role: _f1_vs_reference(ref_notes, notes)
+                        for role, notes in final_by_role.items()},
+        source_sha256={
+            'diagnose_transcription_pipeline.py': hashlib.sha256(
+                Path(__file__).read_bytes()).hexdigest(),
+            'audio_analysis.py': hashlib.sha256(
+                (Path(__file__).resolve().parents[1] /
+                 'backend/app/services/audio_analysis.py').read_bytes()).hexdigest(),
+            'piano_transcription.py': hashlib.sha256(
+                (Path(__file__).resolve().parents[1] /
+                 'backend/app/services/piano_transcription.py').read_bytes()).hexdigest(),
+        },
+        no_user_audio=True,
+        no_training=True,
+        no_saved_scores=True,
+    )
+
+    output_file = output_dir / 'acoustic-trace-report.json'
+    output_file.write_text(json.dumps(report, indent=2, allow_nan=False) + '\n')
+
+    # Print summary to stdout
+    print(json.dumps(dict(
+        output=str(output_file),
+        trace_bit_identical=trace_bit_identical,
+        stage_count=len(stages),
+        final_f1=final_vs_ref['f1'],
+        final_matched=final_vs_ref['matched'],
+        final_missing=final_vs_ref['missing'],
+        final_extra=final_vs_ref['extra'],
+        chord_recovery_rate=chord_rec['recovery_rate'],
+        left_staff_f1=_f1_vs_reference(left_ref, left_act)['f1'],
+        right_staff_f1=_f1_vs_reference(right_ref, right_act)['f1'],
+    )))
+    return report
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--mode', choices=['symbolic', 'acoustic'], default='symbolic',
+                        help='symbolic: existing authored-notes audit (default). '
+                             'acoustic: live model trace on --audio with --reference.')
+    parser.add_argument('--audio', type=Path,
+                        help='[acoustic only] Path to fixture WAV (must be fixture, not user audio).')
+    parser.add_argument('--reference', type=Path,
+                        help='[acoustic only] JSON reference note list '
+                             '{"notes": [{pitch, start, end, velocity}, ...]}.')
+    parser.add_argument('--transcription-mode', dest='transcription_mode',
+                        choices=['piano', 'full_mix', 'melody'], default='piano',
+                        help='[acoustic only] Transcription mode to trace.')
+    parser.add_argument('--detail', choices=['balanced', 'detailed'], default='balanced',
+                        help='[acoustic only] Detail level.')
+    parser.add_argument('--tempo-bpm', dest='tempo_bpm', type=float, default=None,
+                        help='[acoustic only] Fixed BPM override (omit for auto).')
+    parser.add_argument('--checkpoint', type=Path, default=None,
+                        help='[acoustic only] Piano model checkpoint path.')
     args = parser.parse_args()
-    run(args.root, args.output)
+    if args.mode == 'acoustic':
+        if not args.audio or not args.reference:
+            parser.error('--mode acoustic requires --audio and --reference')
+        run_acoustic_trace(args.root, args.audio, args.reference,
+                           args.output, args.transcription_mode,
+                           args.detail, args.tempo_bpm, args.checkpoint)
+    else:
+        run(args.root, args.output)

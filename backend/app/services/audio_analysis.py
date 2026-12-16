@@ -182,7 +182,7 @@ def fast_beats(notes: list, tempo_bpm: float) -> set[int]:
     return chosen
 
 def clean_notes(notes: list, *, role: str, detail: str, tempo_bpm: float,
-                grid: str) -> list:
+                grid: str, _trace=None) -> list:
     """Remove detection glitches and make a conservative, playable reduction.
 
     Solo piano keeps polyphony. Song stems are treated according to their musical
@@ -292,7 +292,10 @@ def clean_notes(notes: list, *, role: str, detail: str, tempo_bpm: float,
         if previous is not None and previous.end > item.start:
             previous.end = item.start
         active[key] = item
-    return [item for item in selected if item.end > item.start]
+    result = [item for item in selected if item.end > item.start]
+    if _trace is not None:
+        _trace(result)
+    return result
 
 
 def estimate_grid_phase(notes: list, *, tempo_bpm: float, grid: str) -> float:
@@ -431,7 +434,8 @@ def remove_melody_octave_doublings(notes: list, melody: list) -> list:
     return [item for item in notes if id(item) not in removed]
 
 
-def reduce_accompaniment(notes: list, *, detail: str, melody: list | None = None) -> list:
+def reduce_accompaniment(notes: list, *, detail: str, melody: list | None = None,
+                         _trace=None) -> list:
     """Choose complete supporting lines without stealing a held note's release.
 
     Each pass selects a non-overlapping line by weighted interval scheduling.
@@ -484,9 +488,12 @@ def reduce_accompaniment(notes: list, *, detail: str, melody: list | None = None
                 index -= 1
         selected.extend(candidates[i] for i in sorted(chosen))
         remaining = [item for i, item in enumerate(candidates) if i not in chosen]
-    return [pretty_midi.Note(velocity=item.velocity, pitch=item.pitch,
-                             start=item.start, end=item.end)
-            for item in sorted(selected, key=lambda n: (n.start, n.pitch))]
+    result = [pretty_midi.Note(velocity=item.velocity, pitch=item.pitch,
+                               start=item.start, end=item.end)
+              for item in sorted(selected, key=lambda n: (n.start, n.pitch))]
+    if _trace is not None:
+        _trace(result)
+    return result
 
 
 def balance_piano_arrangement(parts: dict) -> None:
