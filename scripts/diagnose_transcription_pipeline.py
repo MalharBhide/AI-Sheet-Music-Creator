@@ -276,14 +276,19 @@ def run_acoustic_trace(root, audio_path, reference_path, output_dir, mode, detai
                        tempo_bpm, checkpoint):
     """Trace a known audio fixture through the full production pipeline.
 
-    Records note snapshots at every pipeline stage and measures accuracy vs a
-    reference note list.  Does NOT alter transcription output: enabling tracing
-    produces bit-identical MIDI files (verified by comparing final MIDI bytes).
+    Records independent note snapshots at every pipeline stage per instrument role.
+    Measures accuracy vs a per-role or combined reference note list.
+    Does NOT alter transcription output: enabling tracing produces bit-identical
+    MIDI files (verified by comparing final MIDI bytes without tracing).
+
+    Per-role stage comparisons track notes within the same role across consecutive
+    stages, not across all roles combined.  Reference matching uses time-aligned
+    one-to-one pitch+onset assignment.
 
     Requires the transcription extra and the piano checkpoint when mode='piano'.
     Does not use user audio, saved scores, or training data.
     """
-    import soundfile as sf
+    from app.config import Settings
     from app.services.audio_preprocess import normalize_audio
     from app.services.piano_transcription import transcribe
 
@@ -292,23 +297,30 @@ def run_acoustic_trace(root, audio_path, reference_path, output_dir, mode, detai
 
     # --- Load reference ---
     reference_data = json.loads(Path(reference_path).read_bytes())
-    ref_notes = [pretty_midi.Note(velocity=int(n.get('velocity', 80)),
-                                  pitch=int(n['pitch']),
-                                  start=float(n['start']),
-                                  end=float(n['end']))
-                 for n in reference_data['notes']]
+    ref_all = [pretty_midi.Note(velocity=int(n.get('velocity', 80)),
+                                pitch=int(n['pitch']),
+                                start=float(n['start']),
+                                end=float(n['end']))
+               for n in reference_data['notes']]
+    # Build per-role reference if the fixture supplies 'role' on each note.
+    ref_by_role = {}
+    for n, raw in zip(ref_all, reference_data['notes']):
+        role = raw.get('role')
+        if role:
+            ref_by_role.setdefault(role, []).append(n)
 
+    # --- Stage snapshot capture ---
+    # Each snapshot is stored as stages[stage_name] = list_of_notes.
+    # Stage names encode the instrument role in a suffix (e.g. 'after_clean_bass').
     stages = {}
 
     def stage_trace(name, notes):
-        stages[name] = list(notes)
+        # Store an independent copy; never accumulate across roles.
+        stages[name] = [pretty_midi.Note(velocity=n.velocity, pitch=n.pitch,
+                                         start=n.start, end=n.end)
+                        for n in notes]
 
-    settings_cls = None
-    try:
-        from app.config import Settings
-        settings_cls = Settings
-    except ImportError:
-        pass
+    settings = Settings()
 
     with TemporaryDirectory(prefix='acoustic-trace-') as tmp:
         tmp_path = Path(tmp)
@@ -316,7 +328,7 @@ def run_acoustic_trace(root, audio_path, reference_path, output_dir, mode, detai
         midi_path = tmp_path / 'output.mid'
         midi_path_notrace = tmp_path / 'output-notrace.mid'
 
-        normalize_audio(Path(audio_path), norm_path)
+        normalize_audio(Path(audio_path), norm_path, settings)
 
         options = ScoreOptions(
             transcription_mode=mode,
@@ -338,46 +350,103 @@ def run_acoustic_trace(root, audio_path, reference_path, output_dir, mode, detai
         midi_notrace_bytes = midi_path_notrace.read_bytes()
         trace_bit_identical = midi_bytes == midi_notrace_bytes
 
-    # --- Build per-stage report ---
-    stage_report = {}
-    prev_all = []
-    for stage_name, notes in stages.items():
-        role = None
+    # --- Extract role suffix from stage name ---
+    def _role_of(stage_name):
         for suffix in ('_vocals', '_bass', '_other', '_piano', '_melody'):
             if stage_name.endswith(suffix):
-                role = suffix[1:]
-                break
-        # Compare vs reference (all stages) and vs previous stage
-        vs_ref = _f1_vs_reference(ref_notes, notes)
-        vs_prev = compare(prev_all, notes) if prev_all else None
-        stage_report[stage_name] = dict(
-            count=len(notes),
-            role=role,
-            vs_reference=vs_ref,
-            vs_previous_stage=vs_prev,
-            notes=_note_rows(notes, role),
-        )
-        prev_all = notes
+                return suffix[1:]
+        return None
 
-    # --- Per-role final MIDI accuracy ---
-    final_by_role = {}
+    # --- Build per-role stage chains ---
+    # Group stages by role so each role's progression is tracked independently.
+    role_stages = {}
     for stage_name, notes in stages.items():
-        if stage_name.startswith('final_midi_'):
-            role = stage_name[len('final_midi_'):]
-            final_by_role[role] = notes
+        role = _role_of(stage_name)
+        role_key = role or '__global__'
+        role_stages.setdefault(role_key, []).append((stage_name, notes))
 
-    all_final = [n for ns in final_by_role.values() for n in ns]
-    final_vs_ref = _f1_vs_reference(ref_notes, all_final)
-    chord_rec = _chord_recovery(ref_notes, all_final)
+    # --- Build per-stage report with per-role consecutive comparison ---
+    stage_report = {}
+    for role_key, role_stage_list in role_stages.items():
+        role = None if role_key == '__global__' else role_key
+        ref_for_role = ref_by_role.get(role, ref_all)
+        prev_notes = None
+        for stage_name, notes in role_stage_list:
+            vs_ref = _f1_vs_reference(ref_for_role, notes)
+            vs_prev = _f1_vs_reference(prev_notes, notes) if prev_notes is not None else None
+            stage_report[stage_name] = dict(
+                count=len(notes),
+                role=role,
+                vs_reference=vs_ref,
+                vs_previous_same_role=vs_prev,
+                notes=_note_rows(notes, role),
+            )
+            prev_notes = notes
+
+    # --- Final MIDI accuracy (per role and combined) ---
+    final_by_role = {stage_name[len('final_midi_'):]: notes
+                     for stage_name, notes in stages.items()
+                     if stage_name.startswith('final_midi_')}
+    all_final = sorted([n for ns in final_by_role.values() for n in ns],
+                       key=lambda n: (n.start, n.pitch))
+
+    final_vs_ref = _f1_vs_reference(ref_all, all_final)
+    chord_rec = _chord_recovery(ref_all, all_final)
 
     # Staff split (pitch < 60 = left, >= 60 = right)
-    left_ref = [n for n in ref_notes if n.pitch < 60]
-    right_ref = [n for n in ref_notes if n.pitch >= 60]
+    left_ref = [n for n in ref_all if n.pitch < 60]
+    right_ref = [n for n in ref_all if n.pitch >= 60]
     left_act = [n for n in all_final if n.pitch < 60]
     right_act = [n for n in all_final if n.pitch >= 60]
 
+    # Onset error distribution (seconds) for matched notes
+    def _onset_errors(ref_notes_list, act_notes_list, onset_tol=0.05):
+        errors = []
+        for pitch in {n.pitch for n in ref_notes_list} & {n.pitch for n in act_notes_list}:
+            exp = sorted([n for n in ref_notes_list if n.pitch == pitch], key=lambda x: x.start)
+            obs = sorted([n for n in act_notes_list if n.pitch == pitch], key=lambda x: x.start)
+            if not exp or not obs:
+                continue
+            cost = np.abs(np.array([n.start for n in exp])[:, None]
+                          - np.array([n.start for n in obs])[None, :])
+            big = 1000 * (len(exp) + len(obs))
+            cost_m = np.where(cost <= onset_tol, cost, big)
+            left_i, right_i = linear_sum_assignment(cost_m)
+            errors.extend(float(cost[i, j]) for i, j in zip(left_i, right_i)
+                          if cost_m[i, j] <= onset_tol)
+        if not errors:
+            return dict(count=0, mean_ms=None, median_ms=None, p90_ms=None)
+        arr = np.array(errors) * 1000  # convert to milliseconds
+        return dict(count=len(arr), mean_ms=round(float(arr.mean()), 2),
+                    median_ms=round(float(np.median(arr)), 2),
+                    p90_ms=round(float(np.percentile(arr, 90)), 2))
+
+    # Duration error for matched notes (actual end - reference end)
+    def _duration_errors(ref_notes_list, act_notes_list, onset_tol=0.05):
+        errors = []
+        for pitch in {n.pitch for n in ref_notes_list} & {n.pitch for n in act_notes_list}:
+            exp = sorted([n for n in ref_notes_list if n.pitch == pitch], key=lambda x: x.start)
+            obs = sorted([n for n in act_notes_list if n.pitch == pitch], key=lambda x: x.start)
+            if not exp or not obs:
+                continue
+            cost = np.abs(np.array([n.start for n in exp])[:, None]
+                          - np.array([n.start for n in obs])[None, :])
+            big = 1000 * (len(exp) + len(obs))
+            cost_m = np.where(cost <= onset_tol, cost, big)
+            left_i, right_i = linear_sum_assignment(cost_m)
+            for i, j in zip(left_i, right_i):
+                if cost_m[i, j] <= onset_tol:
+                    errors.append((obs[j].end - obs[j].start) - (exp[i].end - exp[i].start))
+        if not errors:
+            return dict(count=0, mean_ms=None, median_ms=None, p90_ms=None)
+        arr = np.array(errors) * 1000
+        return dict(count=len(arr), mean_ms=round(float(arr.mean()), 2),
+                    median_ms=round(float(np.median(arr)), 2),
+                    p90_ms=round(float(np.percentile(arr, 90)), 2))
+
+    repo_root = Path(__file__).resolve().parents[1]
     report = dict(
-        version='acoustic-pipeline-trace-v1',
+        version='acoustic-pipeline-trace-v2',
         audio=str(audio_path),
         reference=str(reference_path),
         mode=mode,
@@ -387,21 +456,30 @@ def run_acoustic_trace(root, audio_path, reference_path, output_dir, mode, detai
         stage_count=len(stages),
         stage_names=list(stages.keys()),
         per_stage=stage_report,
+        # Final MIDI accuracy
         final_overall_vs_reference=final_vs_ref,
         final_chord_recovery=chord_rec,
         final_left_staff_vs_reference=_f1_vs_reference(left_ref, left_act),
         final_right_staff_vs_reference=_f1_vs_reference(right_ref, right_act),
-        per_role_final={role: _f1_vs_reference(ref_notes, notes)
-                        for role, notes in final_by_role.items()},
+        final_onset_errors=_onset_errors(ref_all, all_final),
+        final_duration_errors=_duration_errors(ref_all, all_final),
+        # Per-role final accuracy against combined reference
+        per_role_final_vs_combined_reference={
+            role: _f1_vs_reference(ref_all, notes)
+            for role, notes in final_by_role.items()
+        },
+        # Per-role final accuracy against role-specific reference (when available)
+        per_role_final_vs_role_reference={
+            role: _f1_vs_reference(ref_by_role.get(role, ref_all), notes)
+            for role, notes in final_by_role.items()
+        },
         source_sha256={
             'diagnose_transcription_pipeline.py': hashlib.sha256(
                 Path(__file__).read_bytes()).hexdigest(),
             'audio_analysis.py': hashlib.sha256(
-                (Path(__file__).resolve().parents[1] /
-                 'backend/app/services/audio_analysis.py').read_bytes()).hexdigest(),
+                (repo_root / 'backend/app/services/audio_analysis.py').read_bytes()).hexdigest(),
             'piano_transcription.py': hashlib.sha256(
-                (Path(__file__).resolve().parents[1] /
-                 'backend/app/services/piano_transcription.py').read_bytes()).hexdigest(),
+                (repo_root / 'backend/app/services/piano_transcription.py').read_bytes()).hexdigest(),
         },
         no_user_audio=True,
         no_training=True,
@@ -423,6 +501,7 @@ def run_acoustic_trace(root, audio_path, reference_path, output_dir, mode, detai
         chord_recovery_rate=chord_rec['recovery_rate'],
         left_staff_f1=_f1_vs_reference(left_ref, left_act)['f1'],
         right_staff_f1=_f1_vs_reference(right_ref, right_act)['f1'],
+        onset_errors=_onset_errors(ref_all, all_final),
     )))
     return report
 

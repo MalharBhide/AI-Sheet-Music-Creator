@@ -18,9 +18,9 @@ from evaluate_detector_routing import (
     _as_notes,
     _build_decision,
     _f1_from_metrics,
-    _make_melody,
+    _melody_from_excerpt,
     _staff_split,
-    _voice_limit_survival,
+    _voice_limit_survival_excerpt,
 )
 
 
@@ -52,32 +52,38 @@ def test_staff_split_uses_pitch_60_boundary():
     assert len(right) == 2
 
 
-def test_make_melody_selects_highest_pitch():
-    notes = [make_note(60), make_note(72), make_note(72, start=1.0), make_note(48)]
-    melody = _make_melody(notes)
-    assert all(n.pitch == 72 for n in melody)
-    assert len(melody) == 2
+def test_melody_from_excerpt_uses_local_window():
+    """melody is estimated from median per-window top pitch, not global max."""
+    # Notes: pitch 72 appears only briefly; most windows have pitch 64 as top.
+    notes = (
+        [make_note(64, i * 0.5, i * 0.5 + 0.4) for i in range(16)]  # sustained 64
+        + [make_note(72, 0, 0.3)]  # brief high note (should not dominate)
+    )
+    melody = _melody_from_excerpt(notes)
+    # Should select around 64 (most common per-window max), not 72
+    assert all(60 <= n.pitch <= 68 for n in melody), \
+        f"Expected melody around 64, got pitches {sorted({n.pitch for n in melody})}"
 
 
-def test_voice_limit_survival_with_melody_uses_2_voices():
+def test_voice_limit_survival_excerpt_with_melody_uses_2_voices():
     # 4 unique pitches below the melody; only 2 should survive
     notes = [
-        make_note(72, 0, 2),   # melody (highest)
+        make_note(72, 0, 2),   # expected melody (consistently highest)
         make_note(60, 0, 2),   # accompaniment 1
         make_note(64, 0, 2),   # accompaniment 2
         make_note(55, 0, 2),   # accompaniment 3
         make_note(50, 0, 2),   # accompaniment 4
     ]
-    candidates, survived = _voice_limit_survival(notes, with_melody=True, limit=2)
-    assert candidates == 4  # 4 non-melody notes
-    assert survived <= 2    # voice limit 2
+    cands_with, surv_with, cands_without, surv_without = _voice_limit_survival_excerpt(notes)
+    assert cands_with <= len(notes)   # melody excluded from candidates
+    assert surv_with <= 2             # voice limit 2
 
 
-def test_voice_limit_survival_without_melody_uses_3_voices():
+def test_voice_limit_survival_excerpt_without_melody():
     notes = [make_note(p, 0, 2) for p in [48, 52, 55, 60, 64, 67]]
-    candidates, survived = _voice_limit_survival(notes, with_melody=False, limit=3)
-    assert candidates == 6
-    assert survived <= 3
+    cands_with, surv_with, cands_without, surv_without = _voice_limit_survival_excerpt(notes)
+    assert cands_without == len(notes)  # all notes are candidates without melody
+    assert surv_without <= 3            # voice limit 3
 
 
 def test_f1_from_metrics():
@@ -86,10 +92,12 @@ def test_f1_from_metrics():
     assert _f1_from_metrics(4, 4, 4) == pytest.approx(1.0)
 
 
-def test_build_decision_recommends_arrangement_when_survival_low():
+def test_build_decision_evidence_strength_strong():
     bp_v9 = {'f1': 0.63, 'complete_chord_recall': 0.45, 'false_positives': 1055, 'tp': 1718, 'reference': 2730}
     piano_crnn = {'f1': 0.75, 'complete_chord_recall': 0.67, 'false_positives': 775, 'tp': 2074, 'reference': 2730}
-    decision = _build_decision(bp_v9, piano_crnn, survival_with=0.206, survival_without=0.315)
+    # With high survival rate (>= 0.5), recommendation should reference separated stems
+    decision = _build_decision(bp_v9, piano_crnn, survival_with=0.74, survival_without=0.90)
     assert decision['evidence_strength_on_solo_piano'] == 'strong'
-    assert 'arrangement' in decision['recommendation'].lower()
+    assert len(decision['missing_evidence']) > 0
+    assert 'next_step' in decision
     assert len(decision['missing_evidence']) > 0

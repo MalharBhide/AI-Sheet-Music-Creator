@@ -1,4 +1,7 @@
-# Detector Routing Analysis — Solo-Piano Development Set
+# Detector Routing Analysis — Solo-Piano Development Set (v2)
+
+**Methodology:** Each excerpt evaluated independently; counts aggregated.
+Prior v1 incorrectly combined same-work excerpts, overstating polyphony and arrangement loss.
 
 ## Upstream Detector Comparison (before arrangement)
 
@@ -9,16 +12,26 @@
 | False positives | 1055 | 775 | -280 |
 | True positives | 1718 | 2074 | +356 |
 
-## Voice-Limit Survival (after reduce_accompaniment)
+## Voice-Limit Survival (per-excerpt independent evaluation, 15 excerpts)
 
 | Configuration | Candidates | Survived | Survival Rate |
 |---|---|---|---|
-| 2 voices (with melody, full-mix mode) | 2714 | 560 | 20.6% |
-| 3 voices (without melody) | 2730 | 861 | 31.5% |
+| 2 voices (with melody, full-mix mode) | 2364 | 1749 | 74.0% |
+| 3 voices (without melody) | 2730 | 2448 | 89.7% |
 
-**The 2-voice limit drops 79% of accompaniment notes even with correct input. The 3-voice limit drops 68%. This structural loss applies equally to both detectors — improving detection alone cannot recover notes discarded by the voice limit. However, correct detections are more likely to survive scheduling than false detections (which also compete for slots).**
+**Voice-limit survival is 74.0% with melody; detector improvements would meaningfully carry through to the arrangement.**
 
-## Staff Split (reference notes)
+## Per-Work Survival Rates
+
+| Work | Excerpts | With-melody | Without-melody |
+|---|---|---|---|
+| WTK I, No. 17: Prelude and Fugue in A-flat major | 3 | 77.1% | 92.6% |
+| WTK I, No. 19: Prelude and Fugue in A major | 3 | 77.0% | 100.0% |
+| Piano Sonata No 18 in E-flat major | 3 | 46.5% | 71.7% |
+| Piano Sonata No 21 in C major | 3 | 77.8% | 91.6% |
+| Piano Sonata in C minor | 3 | 81.7% | 89.6% |
+
+## Staff Split (reference notes across all 15 excerpts)
 
 | Staff | Notes | Pct |
 |---|---|---|
@@ -31,19 +44,21 @@
 
 CRNN improves F1, chord recovery, and false positives simultaneously on solo-piano development data.
 
-The 2-voice limit discards 79% of accompaniment candidates. Even a substantially better detector would lose most of its advantage at arrangement time. Fixing the arrangement scoring objective may be higher impact than improving upstream detection.
+Voice-limit survival is 74.0% with melody; detector improvements would meaningfully carry through to the arrangement.
 
-**Recommendation:** Investigate arrangement scoring before detector routing
+**Recommendation:** Acquire separated-stem test data before routing change
 
-**Next step:** Run acoustic trace tool on a licensed mixed-song fixture to measure per-stage note survival through separation, detection, and arrangement. Compare arrangement scoring (duration × velocity) against a confidence-weighted alternative on the same fixture.
+**Next step:** Run acoustic trace tool on the synthetic fixture and MusicNet excerpts to establish an end-to-end baseline with actual detector outputs. Then compare arrangement scoring alternatives on those results.
 
 ## Scope Limitations
 
 - Separated-stem performance (requires Demucs + detector on actual songs)
 - Mixed-instrument accompaniment accuracy
 - False detection rate on non-piano content in separated stems
-- Production pipeline end-to-end accuracy
+- Production pipeline end-to-end accuracy with real audio
+- Actual post-arrangement detector accuracy (requires running detectors on audio)
 
 This analysis is limited to 15 development excerpts from 5 solo-piano works (Bach, 
 Beethoven, Schubert). It does not measure separated-stem or mixed-song performance,
-which is the actual production use case for the other-stem path.
+which is the actual production use case for the other-stem path.  Post-arrangement
+detector accuracy is not estimated here — that requires running actual detectors.

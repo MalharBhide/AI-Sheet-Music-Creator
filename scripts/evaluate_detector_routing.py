@@ -17,18 +17,20 @@ Produces:
 WHAT THIS MEASURES
 - Voice-limit survival: how many reference notes survive reduce_accompaniment
   under two configurations (2 voices with melody, 3 voices without melody).
-- Staff-split accuracy: left staff (pitch < 60) and right staff (pitch >= 60)
-  accuracy from the existing detector comparison metrics.
-- Net effect of arrangement on each detector configuration.
+  Each of the 15 development excerpts is evaluated independently and the
+  per-excerpt counts are aggregated afterward to avoid artificial polyphony.
+- Staff-split reference counts: left staff (pitch < 60) and right (pitch >= 60).
+- Existing detector upstream metrics (note F1, chord recall) from committed report.
 
 WHAT THIS DOES NOT MEASURE
 - Separated-stem performance (requires audio running through Demucs + detector)
 - Mixed-instrument song performance (solo-piano only)
 - Production full-pipeline accuracy including vocal melody and cleanup
+- Post-arrangement detector accuracy (not computable without actual detector outputs)
 
-The absence of separated-stem data means the routing recommendation from this
-script applies to solo-piano accompaniment only, not arbitrary songs.  A full
-recommendation requires the acoustic trace tool on live separated audio.
+The absence of separated-stem data means the routing recommendation applies to
+solo-piano accompaniment only, not arbitrary songs.  A full recommendation
+requires the acoustic trace tool on live separated audio.
 """
 
 import argparse
@@ -63,25 +65,52 @@ def _as_notes(events):
     return result
 
 
-def _make_melody(notes, top_n=4):
-    """Create a synthetic melody from the top-N highest pitches for voice-limit testing."""
-    pitches = sorted({n.pitch for n in notes}, reverse=True)
-    if not pitches:
+def _melody_from_excerpt(notes):
+    """Return melody candidates: highest-pitch notes that have an onset in each second.
+
+    Uses a local-window approach rather than selecting the globally highest pitch,
+    which would be unrepresentative in excerpts with brief high-register passages.
+    Uses the median of the top-pitch-per-second to identify the leading voice.
+    """
+    if not notes:
         return []
-    lead_pitch = pitches[0]
-    return [n for n in notes if n.pitch == lead_pitch]
+    # Bin notes into 0.5-second windows; take the highest pitch per window.
+    bins = {}
+    for n in notes:
+        b = int(n.start * 2)
+        if b not in bins or n.pitch > bins[b]:
+            bins[b] = n.pitch
+    if not bins:
+        return notes[:0]
+    # The melody pitch is the median of per-window maxima.
+    melody_pitch = int(np.median(list(bins.values())))
+    # Return all notes within 2 semitones of the melody pitch.
+    return [n for n in notes if abs(n.pitch - melody_pitch) <= 2]
 
 
-def _voice_limit_survival(notes, with_melody, limit):
-    """Apply reduce_accompaniment and count surviving notes."""
+def _voice_limit_survival_excerpt(notes):
+    """Apply reduce_accompaniment to a single excerpt and return (candidates, survived).
+
+    With-melody: melody is approximated; voice limit is 2 (production default).
+    Without melody: all notes are accompaniment candidates; voice limit is 3.
+    Both results are returned.
+    """
     from app.services.audio_analysis import reduce_accompaniment
-    melody = _make_melody(notes) if with_melody else None
-    # Only accompaniment register (not the melody itself)
-    candidates = [n for n in notes if not melody or n not in melody]
-    if not candidates:
-        return 0, 0
-    selected = reduce_accompaniment(candidates, detail='balanced', melody=melody)
-    return len(candidates), len(selected)
+    melody = _melody_from_excerpt(notes)
+    # With melody: exclude melody notes from the accompaniment candidate pool.
+    melody_set = set(id(n) for n in melody)
+    candidates_with = [n for n in notes if id(n) not in melody_set]
+    if candidates_with:
+        survived_with = reduce_accompaniment(candidates_with, detail='balanced', melody=melody)
+    else:
+        survived_with = []
+    # Without melody: all notes are accompaniment candidates.
+    if notes:
+        survived_without = reduce_accompaniment(list(notes), detail='balanced', melody=None)
+    else:
+        survived_without = []
+    return (len(candidates_with), len(survived_with),
+            len(notes), len(survived_without))
 
 
 def _staff_split(notes):
@@ -125,49 +154,70 @@ def run(root, output_dir):
     if len(validation_items) != 15:
         raise ValueError(f'Expected 15 validation items, got {len(validation_items)}')
 
-    # --- Aggregate reference notes by work ---
-    work_references = {}
+    # --- Evaluate each excerpt INDEPENDENTLY ---
+    # Critical: excerpts from the same work share the same time range (each is 0–20 s).
+    # Combining them before reduce_accompaniment would create artificial polyphony and
+    # misrepresent the voice-limit effect.  We evaluate per-excerpt and aggregate counts.
+    per_excerpt_rows = []
     for item in validation_items:
-        work = item['source_group']
-        ref_events = item['reference']  # [[start, end, pitch], ...]
-        notes = _as_notes(ref_events)
-        if work not in work_references:
-            work_references[work] = []
-        work_references[work].extend(notes)
-
-    # --- Per-work voice-limit survival analysis ---
-    voice_limit_rows = []
-    for work, notes in sorted(work_references.items()):
+        notes = _as_notes(item['reference'])
         left, right = _staff_split(notes)
-        # With melody (voice limit = 2 for accompaniment)
-        candidates_with, survived_with = _voice_limit_survival(notes, with_melody=True, limit=2)
-        # Without melody (voice limit = 3)
-        candidates_without, survived_without = _voice_limit_survival(notes, with_melody=False, limit=3)
-        voice_limit_rows.append({
-            'work': work,
+        (cands_with, surv_with, cands_without, surv_without) = \
+            _voice_limit_survival_excerpt(notes)
+        per_excerpt_rows.append({
+            'id': item['id'],
+            'work': item['source_group'],
+            'excerpt_index': item.get('source_excerpt_index', 0),
             'reference_notes': len(notes),
             'left_staff_reference': len(left),
             'right_staff_reference': len(right),
-            'accompaniment_candidates_with_melody': candidates_with,
-            'survived_voice_limit_with_melody_2': survived_with,
-            'survival_rate_with_melody': round(survived_with / max(1, candidates_with), 3),
-            'accompaniment_candidates_without_melody': candidates_without,
-            'survived_voice_limit_without_melody_3': survived_without,
-            'survival_rate_without_melody': round(survived_without / max(1, candidates_without), 3),
+            'accompaniment_candidates_with_melody': cands_with,
+            'survived_voice_limit_with_melody_2': surv_with,
+            'survival_rate_with_melody': round(surv_with / max(1, cands_with), 3),
+            'accompaniment_candidates_without_melody': cands_without,
+            'survived_voice_limit_without_melody_3': surv_without,
+            'survival_rate_without_melody': round(surv_without / max(1, cands_without), 3),
         })
 
-    total_ref = sum(r['reference_notes'] for r in voice_limit_rows)
-    total_survived_with = sum(r['survived_voice_limit_with_melody_2'] for r in voice_limit_rows)
-    total_survived_without = sum(r['survived_voice_limit_without_melody_3'] for r in voice_limit_rows)
-    total_candidates_with = sum(r['accompaniment_candidates_with_melody'] for r in voice_limit_rows)
-    total_candidates_without = sum(r['accompaniment_candidates_without_melody'] for r in voice_limit_rows)
+    # Aggregate across all 15 excerpts
+    total_ref = sum(r['reference_notes'] for r in per_excerpt_rows)
+    total_left = sum(r['left_staff_reference'] for r in per_excerpt_rows)
+    total_right = sum(r['right_staff_reference'] for r in per_excerpt_rows)
+    total_cands_with = sum(r['accompaniment_candidates_with_melody'] for r in per_excerpt_rows)
+    total_surv_with = sum(r['survived_voice_limit_with_melody_2'] for r in per_excerpt_rows)
+    total_cands_without = sum(r['accompaniment_candidates_without_melody'] for r in per_excerpt_rows)
+    total_surv_without = sum(r['survived_voice_limit_without_melody_3'] for r in per_excerpt_rows)
 
-    # --- Extract existing detector metrics for staff split ---
-    # Reference left/right split across all validation works
-    all_ref = [n for notes in work_references.values() for n in notes]
-    all_left_ref, all_right_ref = _staff_split(all_ref)
+    survival_rate_with = total_surv_with / max(1, total_cands_with)
+    survival_rate_without = total_surv_without / max(1, total_cands_without)
 
-    # Existing metrics (from comparison report)
+    # Per-work aggregation (for display)
+    per_work_rows = {}
+    for r in per_excerpt_rows:
+        w = r['work']
+        if w not in per_work_rows:
+            per_work_rows[w] = dict(work=w, excerpts=0, reference_notes=0,
+                                     cands_with=0, surv_with=0,
+                                     cands_without=0, surv_without=0)
+        per_work_rows[w]['excerpts'] += 1
+        per_work_rows[w]['reference_notes'] += r['reference_notes']
+        per_work_rows[w]['cands_with'] += r['accompaniment_candidates_with_melody']
+        per_work_rows[w]['surv_with'] += r['survived_voice_limit_with_melody_2']
+        per_work_rows[w]['cands_without'] += r['accompaniment_candidates_without_melody']
+        per_work_rows[w]['surv_without'] += r['survived_voice_limit_without_melody_3']
+
+    work_rows_display = [
+        {
+            'work': v['work'],
+            'excerpts': v['excerpts'],
+            'reference_notes': v['reference_notes'],
+            'survival_rate_with_melody': round(v['surv_with'] / max(1, v['cands_with']), 3),
+            'survival_rate_without_melody': round(v['surv_without'] / max(1, v['cands_without']), 3),
+        }
+        for v in sorted(per_work_rows.values(), key=lambda x: x['work'])
+    ]
+
+    # --- Existing upstream detector metrics ---
     cr = comparison.get('common_register', {})
     bp_raw = cr.get('basic_pitch_raw', comparison.get('basic_pitch_raw', {})).get('aggregate', {})
     bp_v9 = cr.get('released_accompaniment_verifier',
@@ -175,52 +225,27 @@ def run(root, output_dir):
     piano_crnn = cr.get('dedicated_piano_detector',
                         comparison.get('dedicated_piano_detector', {})).get('aggregate', {})
 
-    # --- Compute voice-limit survival per detector (simulated) ---
-    # Using existing TP counts as a proxy: if a note is detected, it enters the
-    # voice-limit scheduler.  The survival rate from the reference simulation
-    # tells us what fraction of correctly-detected notes would survive scheduling.
-    # This is an upper bound — false detections also compete for voice slots.
-    survival_rate_with = total_survived_with / max(1, total_candidates_with)
-    survival_rate_without = total_survived_without / max(1, total_candidates_without)
-
-    def estimated_post_arrangement(metrics, survival_rate):
-        tp = metrics.get('tp', 0)
-        fp = metrics.get('false_positives', 0)
-        predicted = metrics.get('predicted', 0)
-        ref = metrics.get('reference', 0)
-        # With voice limit: surviving notes ≈ predicted × survival_rate
-        # (conservative: false detections also fill slots, reducing true recall)
-        est_tp = round(tp * survival_rate)
-        est_predicted = round(predicted * survival_rate)
-        est_precision = est_tp / max(1, est_predicted)
-        est_recall = est_tp / max(1, ref)
-        est_f1 = 2 * est_tp / max(1, est_predicted + ref)
-        return {
-            'tp_before_arrangement': tp,
-            'tp_estimated_after_arrangement': est_tp,
-            'estimated_precision': round(est_precision, 4),
-            'estimated_recall': round(est_recall, 4),
-            'estimated_f1': round(est_f1, 4),
-            'note': 'Upper bound; false detections also consume voice slots',
-        }
-
     # --- Build report ---
     report = {
-        'version': 'detector-routing-v1',
+        'version': 'detector-routing-v2',
         'source_comparison_sha256': comparison_sha,
         'source_manifest_sha256': obs_sha,
         'script_sha256': digest(Path(__file__)),
+        'methodology': (
+            'Each of the 15 development excerpts is evaluated independently. '
+            'Per-excerpt note counts are summed after reduce_accompaniment runs '
+            'on each excerpt separately, avoiding artificial polyphony from '
+            'combined same-work excerpts.'
+        ),
         'no_audio_inference': True,
         'no_user_audio_or_scores': True,
         'reserved_works_untouched': True,
         'scope': (
             'Solo-piano development set only. Does not cover separated stems, '
-            'mixed instruments, or the production vocal+bass+accompaniment pipeline. '
-            'Voice-limit survival uses the reference notes to show structural '
-            'information loss, independent of detection accuracy.'
+            'mixed instruments, or the production vocal+bass+accompaniment pipeline.'
         ),
 
-        # --- Part 1: Existing detector metrics (copied from comparison report) ---
+        # --- Part 1: Upstream detector metrics (from committed comparison) ---
         'upstream_detector_metrics': {
             'basic_pitch_raw': bp_raw,
             'basic_pitch_plus_v9_verifier': bp_v9,
@@ -233,70 +258,55 @@ def run(root, output_dir):
                 'false_positives_delta': (
                     piano_crnn.get('false_positives', 0)
                     - bp_v9.get('false_positives', 0)),
+                'true_positives_delta': (
+                    piano_crnn.get('tp', 0)
+                    - bp_v9.get('tp', 0)),
             },
+            'note': (
+                'Upstream metrics are from docs/diagnostics/chord-notes-v1/'
+                'piano-detector-comparison.json (committed; solo-piano only). '
+                'Post-arrangement detector accuracy is not computed here because '
+                'actual detector outputs are needed; multiplying aggregate metrics '
+                'by retention rates is not a valid method.'
+            ),
         },
 
-        # --- Part 2: Voice-limit survival analysis ---
+        # --- Part 2: Voice-limit survival (per-excerpt independent evaluation) ---
         'voice_limit_analysis': {
+            'excerpts_evaluated': len(per_excerpt_rows),
             'reference_notes_total': total_ref,
-            'left_staff_reference': len(all_left_ref),
-            'right_staff_reference': len(all_right_ref),
+            'left_staff_reference': total_left,
+            'right_staff_reference': total_right,
             'with_melody_voice_limit': 2,
             'without_melody_voice_limit': 3,
-            'accompaniment_candidates_with_melody': total_candidates_with,
-            'survived_with_melody': total_survived_with,
+            'accompaniment_candidates_with_melody': total_cands_with,
+            'survived_with_melody': total_surv_with,
             'survival_rate_with_melody': round(survival_rate_with, 3),
-            'accompaniment_candidates_without_melody': total_candidates_without,
-            'survived_without_melody': total_survived_without,
+            'accompaniment_candidates_without_melody': total_cands_without,
+            'survived_without_melody': total_surv_without,
             'survival_rate_without_melody': round(survival_rate_without, 3),
-            'interpretation': (
-                f'The 2-voice limit drops {100*(1-survival_rate_with):.0f}% of accompaniment notes '
-                f'even with correct input. The 3-voice limit drops '
-                f'{100*(1-survival_rate_without):.0f}%. This structural loss applies equally to '
-                f'both detectors — improving detection alone cannot recover notes discarded by '
-                f'the voice limit. However, correct detections are more likely to survive '
-                f'scheduling than false detections (which also compete for slots).'
-            ),
-            'per_work': voice_limit_rows,
+            'per_work': work_rows_display,
+            'per_excerpt': per_excerpt_rows,
         },
 
-        # --- Part 3: Estimated post-arrangement impact ---
-        'estimated_post_arrangement': {
-            'with_melody_2_voice_limit': {
-                'basic_pitch_plus_v9': estimated_post_arrangement(bp_v9, survival_rate_with),
-                'piano_crnn': estimated_post_arrangement(piano_crnn, survival_rate_with),
-            },
-            'without_melody_3_voice_limit': {
-                'basic_pitch_plus_v9': estimated_post_arrangement(bp_v9, survival_rate_without),
-                'piano_crnn': estimated_post_arrangement(piano_crnn, survival_rate_without),
-            },
-        },
-
-        # --- Part 4: Staff split from reference ---
+        # --- Part 3: Staff split ---
         'staff_split_reference': {
-            'left_staff_notes': len(all_left_ref),
-            'right_staff_notes': len(all_right_ref),
-            'left_staff_pct': round(len(all_left_ref) / max(1, len(all_ref)), 3),
-            'right_staff_pct': round(len(all_right_ref) / max(1, len(all_ref)), 3),
-            'note': (
-                'Left staff (pitch < 60) covers bass register. These notes are also '
-                'filtered by LeftHandPresence V43 in the bass path. The other-stem path '
-                '(accompaniment) handles notes from both staves; wrong low-register '
-                'accompaniment notes appear in the left hand without any bass-specific filter.'
-            ),
+            'left_staff_notes': total_left,
+            'right_staff_notes': total_right,
+            'left_staff_pct': round(total_left / max(1, total_ref), 3),
+            'right_staff_pct': round(total_right / max(1, total_ref), 3),
         },
 
-        # --- Part 5: Decision ---
+        # --- Part 4: Decision ---
         'decision': _build_decision(bp_v9, piano_crnn, survival_rate_with, survival_rate_without),
     }
 
     report_path = output_dir / 'report.json'
     write(report_path, report)
 
-    # --- Write human-readable summary ---
-    summary = _build_summary(report, comparison)
-    summary_path = output_dir / 'summary.md'
-    summary_path.write_text(summary)
+    # --- Write summary ---
+    summary = _build_summary(report)
+    (output_dir / 'summary.md').write_text(summary)
 
     print(json.dumps({
         'output': str(report_path),
@@ -333,16 +343,17 @@ def _build_decision(bp_v9, piano_crnn, survival_with, survival_without):
         strength = 'none'
         evidence = 'CRNN does not show clear improvement on this dataset.'
 
-    if survival_with < 0.6:
+    if survival_with < 0.5:
         voice_note = (
-            f'The 2-voice limit discards {100*(1-survival_with):.0f}% of accompaniment candidates. '
-            f'Even a substantially better detector would lose most of its advantage at arrangement time. '
-            f'Fixing the arrangement scoring objective may be higher impact than improving upstream detection.'
+            f'The 2-voice limit retains {100*survival_with:.1f}% of accompaniment candidates. '
+            f'A substantial detector improvement could still translate into better output '
+            f'because correct notes are more likely to survive scheduling than false detections. '
+            f'However, fixing the arrangement scoring objective is an important complementary step.'
         )
     else:
         voice_note = (
-            f'Voice-limit survival is {100*survival_with:.0f}% with melody; '
-            f'detector improvements would partially survive arrangement.'
+            f'Voice-limit survival is {100*survival_with:.1f}% with melody; '
+            f'detector improvements would meaningfully carry through to the arrangement.'
         )
 
     return {
@@ -353,23 +364,23 @@ def _build_decision(bp_v9, piano_crnn, survival_with, survival_without):
             'Separated-stem performance (requires Demucs + detector on actual songs)',
             'Mixed-instrument accompaniment accuracy',
             'False detection rate on non-piano content in separated stems',
-            'Production pipeline end-to-end accuracy',
+            'Production pipeline end-to-end accuracy with real audio',
+            'Actual post-arrangement detector accuracy (requires running detectors on audio)',
         ],
         'recommendation': (
-            'Investigate arrangement scoring before detector routing'
-            if survival_with < 0.6
+            'Investigate arrangement scoring alongside separated-stem detector evaluation'
+            if survival_with < 0.5
             else 'Acquire separated-stem test data before routing change'
         ),
         'next_step': (
-            'Run acoustic trace tool on a licensed mixed-song fixture to measure '
-            'per-stage note survival through separation, detection, and arrangement. '
-            'Compare arrangement scoring (duration × velocity) against a '
-            'confidence-weighted alternative on the same fixture.'
+            'Run acoustic trace tool on the synthetic fixture and MusicNet excerpts '
+            'to establish an end-to-end baseline with actual detector outputs. '
+            'Then compare arrangement scoring alternatives on those results.'
         ),
     }
 
 
-def _build_summary(report, comparison):
+def _build_summary(report):
     u = report['upstream_detector_metrics']
     adv = u['advantage_crnn_vs_bp_v9']
     vl = report['voice_limit_analysis']
@@ -377,7 +388,10 @@ def _build_summary(report, comparison):
     bp = u['basic_pitch_plus_v9_verifier']
     crnn = u['dedicated_piano_crnn']
 
-    return f"""# Detector Routing Analysis — Solo-Piano Development Set
+    return f"""# Detector Routing Analysis — Solo-Piano Development Set (v2)
+
+**Methodology:** Each excerpt evaluated independently; counts aggregated.
+Prior v1 incorrectly combined same-work excerpts, overstating polyphony and arrangement loss.
 
 ## Upstream Detector Comparison (before arrangement)
 
@@ -386,18 +400,24 @@ def _build_summary(report, comparison):
 | Note F1 | {bp.get('f1', 0):.4f} | {crnn.get('f1', 0):.4f} | {adv['f1_delta']:+.4f} |
 | Complete-chord recall | {bp.get('complete_chord_recall', 0):.4f} | {crnn.get('complete_chord_recall', 0):.4f} | {adv['complete_chord_recall_delta']:+.4f} |
 | False positives | {bp.get('false_positives', 0)} | {crnn.get('false_positives', 0)} | {adv['false_positives_delta']:+d} |
-| True positives | {bp.get('tp', 0)} | {crnn.get('tp', 0)} | {crnn.get('tp', 0) - bp.get('tp', 0):+d} |
+| True positives | {bp.get('tp', 0)} | {crnn.get('tp', 0)} | {adv['true_positives_delta']:+d} |
 
-## Voice-Limit Survival (after reduce_accompaniment)
+## Voice-Limit Survival (per-excerpt independent evaluation, 15 excerpts)
 
 | Configuration | Candidates | Survived | Survival Rate |
 |---|---|---|---|
 | 2 voices (with melody, full-mix mode) | {vl['accompaniment_candidates_with_melody']} | {vl['survived_with_melody']} | {vl['survival_rate_with_melody']:.1%} |
 | 3 voices (without melody) | {vl['accompaniment_candidates_without_melody']} | {vl['survived_without_melody']} | {vl['survival_rate_without_melody']:.1%} |
 
-**{vl['interpretation']}**
+**{dec['voice_limit_note']}**
 
-## Staff Split (reference notes)
+## Per-Work Survival Rates
+
+| Work | Excerpts | With-melody | Without-melody |
+|---|---|---|---|
+{chr(10).join('| ' + r['work'].split('/')[-1] + ' | ' + str(r['excerpts']) + ' | ' + f"{r['survival_rate_with_melody']:.1%}" + ' | ' + f"{r['survival_rate_without_melody']:.1%}" + ' |' for r in vl['per_work'])}
+
+## Staff Split (reference notes across all 15 excerpts)
 
 | Staff | Notes | Pct |
 |---|---|---|
@@ -422,7 +442,8 @@ def _build_summary(report, comparison):
 
 This analysis is limited to 15 development excerpts from 5 solo-piano works (Bach, 
 Beethoven, Schubert). It does not measure separated-stem or mixed-song performance,
-which is the actual production use case for the other-stem path.
+which is the actual production use case for the other-stem path.  Post-arrangement
+detector accuracy is not estimated here — that requires running actual detectors.
 """
 
 
