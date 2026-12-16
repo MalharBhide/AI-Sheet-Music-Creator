@@ -202,10 +202,77 @@ def clean_notes(notes: list, *, role: str, detail: str, tempo_bpm: float,
     ranges = {"piano": (21, 108), "melody": (45, 96), "vocals": (21, 108),
               "bass": (21, 60), "other": (36, 96)}
     low, high = ranges[role]
-    candidates = [item for item in notes
-                  if math.isfinite(item.start) and math.isfinite(item.end)
-                  and item.end - item.start >= minimum and low <= item.pitch <= high
-                  and item.velocity >= velocity_floor]
+    # For bass in balanced detail, brief notes with well-spaced attacks are
+    # legitimate staccato, not glitch repetitions.  Also allow quiet sustained
+    # bass notes — velocity is a loudness proxy, not calibrated confidence.
+    if role == 'bass' and detail == 'balanced':
+        # Two-pass approach: first collect notes above an absolute floor to
+        # support fast-beat detection, then apply the musical context filter.
+        absolute_floor_items = [
+            item for item in notes
+            if math.isfinite(item.start) and math.isfinite(item.end)
+            and item.end - item.start >= 0.025 and item.velocity >= 12
+            and low <= item.pitch <= high
+        ]
+        # Detect runs of genuine 32nd notes using the existing fast_beats evidence.
+        # A supported run of four+ consecutive 32nd-slot attacks across two beats
+        # establishes a musical passage; individual isolated short notes do not.
+        fast_candidate_beats = fast_beats(absolute_floor_items, tempo_bpm)
+        # Build per-pitch onset and end lists for staccato-gap detection.
+        by_pitch_onsets: dict = defaultdict(list)
+        by_pitch_ends: dict = defaultdict(list)
+        for item in absolute_floor_items:
+            by_pitch_onsets[item.pitch].append(item.start)
+            by_pitch_ends[item.pitch].append(item.end)
+        for lst in (*by_pitch_onsets.values(), *by_pitch_ends.values()):
+            lst.sort()
+
+        def _keep_bass(item):
+            dur = item.end - item.start
+            if dur < 0.025 or item.velocity < 12:
+                return False
+            if dur < minimum:
+                # In a recognized fast-beat run (32nd notes), retain if velocity
+                # passes the absolute floor. Fast runs must span two or more beats
+                # to prevent isolated four-note false clusters from qualifying.
+                position = max(0., item.start) * tempo_bpm / 60
+                fine_tick = math.floor(position * 8 + .5)
+                beat_owner = fine_tick // 8 if abs(position - fine_tick / 8) <= .03 else math.floor(position)
+                if beat_owner in fast_candidate_beats:
+                    # Require the run to span more than one beat: a supported run
+                    # that only occupies a single beat could be a local artifact.
+                    neighboring = {beat_owner - 1, beat_owner + 1}
+                    if neighboring & fast_candidate_beats:
+                        return item.velocity >= 12
+                # Staccato: the gap between this note's release and the next
+                # same-pitch onset must be large enough to indicate articulation.
+                # Gap = next_onset - this_end (not IOI, which confounds duration).
+                ends = by_pitch_ends.get(item.pitch, [])
+                # Find next onset after this note ends.
+                onsets = by_pitch_onsets.get(item.pitch, [])
+                idx_o = bisect_right(onsets, item.end)
+                gap_after = onsets[idx_o] - item.end if idx_o < len(onsets) else float('inf')
+                # Gap before this note (from previous note's end to this onset).
+                idx_prev = bisect_left(ends, item.start)
+                gap_before = item.start - ends[idx_prev - 1] if idx_prev > 0 else float('inf')
+                # Require all finite inter-note gaps to meet the staccato threshold.
+                # A note at the boundary of a tight cluster (first or last) would
+                # have one infinite gap but a small finite gap on the other side —
+                # that small gap reveals the cluster, so it is correctly rejected.
+                # An isolated note (no same-pitch neighbors) has both gaps infinite.
+                finite_gaps = [g for g in (gap_after, gap_before) if g < float('inf')]
+                return not finite_gaps or min(finite_gaps) >= 0.1
+            # Sustained note below velocity floor: allow if duration ≥ 60 ms.
+            if item.velocity < velocity_floor:
+                return dur >= 0.06
+            return True
+
+        candidates = [item for item in absolute_floor_items if _keep_bass(item)]
+    else:
+        candidates = [item for item in notes
+                      if math.isfinite(item.start) and math.isfinite(item.end)
+                      and item.end - item.start >= minimum and low <= item.pitch <= high
+                      and item.velocity >= velocity_floor]
     complete, partial = _triplet_evidence(candidates, tempo_bpm) if grid == 'sixteenth' else (set(), set())
     triplets = complete | partial
     fast = fast_beats(candidates, tempo_bpm) - triplets if grid == 'sixteenth' else set()
@@ -229,7 +296,19 @@ def clean_notes(notes: list, *, role: str, detail: str, tempo_bpm: float,
         beat = start_tick // lattice
         minimum_ticks = lattice // (3 if beat in triplets else 8 if beat in fast else subdivisions)
         start = start_tick * step
-        end = max(start_tick + minimum_ticks, ticks(item.end)) * step
+        quantized_end = ticks(item.end)
+        # For bass staccato notes that are intentionally shorter than the grid
+        # minimum, preserve the detected articulation by rounding to the nearest
+        # tick rather than snapping up to the minimum grid duration.
+        # The attack-spacing guard above already confirmed this is not a glitch.
+        if (role == 'bass' and detail == 'balanced'
+                and item.end - item.start < minimum_ticks * step - 0.005):
+            # Round detected end to nearest tick; keep at least one tick after start.
+            nearest_end_tick = max(start_tick + 1,
+                                   round(item.end / step))
+            end = nearest_end_tick * step
+        else:
+            end = max(start_tick + minimum_ticks, quantized_end) * step
         if beat in partial:
             # Swing describes attack spacing, not articulation. Do not force
             # a short release to last a whole eighth-triplet. Choose a nearby

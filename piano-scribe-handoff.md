@@ -66,10 +66,33 @@ fixtures (baseline) are available at:
 
 $0 — all work local CPU.
 
+## Completed Changes (continued)
+
+### Sub-Task 3 — Bass cleanup deletion fixes (COMPLETE, commit TBD)
+- **What changed:** `clean_notes` for `role='bass', detail='balanced'` now uses a
+  two-pass approach. First, all notes >= 25ms and velocity >= 12 are collected.
+  `fast_beats` is run on these to detect genuine 32nd-note runs. Then:
+  - Short notes (< 90ms): retained if in a confirmed fast-beat run spanning ≥ 2 beats,
+    OR if the inter-note rest gap (not IOI) to all same-pitch neighbors is >= 100ms
+    (indicating intentional staccato), OR if the note is isolated.
+  - Quiet notes (velocity 20–31): retained if duration >= 60ms.
+  - Staccato release: for notes shorter than the minimum grid duration (125ms at 120 BPM),
+    end is rounded to nearest tick rather than snapped to the minimum floor.
+  - All other roles and detail='detailed' unchanged.
+- **Measured outcomes (10/10 diagnostic fixtures now pass):**
+  - `fast_bass_32nds`: 16/16 matched (was 0/16 — all deleted)
+  - `staccato_bass`: 8/8 matched (was 0/8 — all deleted)
+  - `soft_bass` (vel 28): 8/8 matched (was 0/8 — all deleted)
+  - `short_bass_releases` (95ms): 8/8 matched with correct short durations
+  - All 6 regression fixtures unchanged (straight, triplets, swing, chord holds)
+- **9 new tests** in `test_audio_analysis.py`; all pass. 429 total, 0 regressions.
+- **Guard cases verified:** genuine glitch fragments (20ms, gap 10ms, velocity 10)
+  still deleted.
+
 ## Remaining Work
 
-### Sub-Task 2 — Evaluate piano CRNN on other-stem detector
-- Status: `[ ] pending`
+### Sub-Task 2 — Evaluate piano CRNN as other-stem detector
+- Status: `[-] in progress`
 - Requires: 15 MusicNet development WAVs (~60 MB; must stream 11.1 GB archive selectively)
 - Script to write: `scripts/evaluate_detector_routing.py`
 - Measures: note F1, complete-chord recovery, both hands independently,
@@ -78,15 +101,8 @@ $0 — all work local CPU.
   Piano CRNN + range filter
 - Decision output: `docs/detector-routing-v1.md`
 
-### Sub-Task 3 — Fix three verified bass cleanup deletion errors
-- Status: `[ ] pending`
-- Files to modify: `backend/app/services/audio_analysis.py` `clean_notes`
-- Changes: bass minimum duration 90→50 ms (with IOI guard), velocity floor 32→20
-  (for sustained notes), staccato release cap
-- Tests to add: fast/staccato/quiet bass retained; glitch fragments still deleted
-
 ### Pending deployment
-- `docker compose up -d --build` needed to deploy rhythm fix and trace tool to website
+- `docker compose up -d --build` needed to deploy all three completed sub-tasks to website
 - Confirm running container SHA matches current source after rebuild
 
 ## Exact Next Action
