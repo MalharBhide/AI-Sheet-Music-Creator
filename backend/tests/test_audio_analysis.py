@@ -375,3 +375,95 @@ def test_octave_copy_rule_preserves_isolated_chords_holds_and_repeated_single_pi
     complete_copy = [n(item.pitch - 12, item.start, item.end) for item in melody]
     detailed = reduce_accompaniment(complete_copy, detail='detailed', melody=melody)
     assert len(detailed) == len(complete_copy)
+
+
+# ---------------------------------------------------------------------------
+# Sub-Task 3: bass cleanup deletion fixes
+# Fast/staccato/quiet bass notes must be retained; glitch fragments still deleted.
+# ---------------------------------------------------------------------------
+
+def bass(notes):
+    """Run clean_notes with role='bass', detail='balanced' at 120 BPM."""
+    return clean_notes(notes, role='bass', detail='balanced', tempo_bpm=120,
+                       grid='sixteenth')
+
+
+def test_fast_bass_32nds_are_retained():
+    """16 consecutive 62.5 ms bass notes must survive (previously all 16 deleted)."""
+    notes = [n(48, i * 0.0625, (i + 1) * 0.0625) for i in range(16)]
+    result = bass(notes)
+    assert len(result) == 16, f"Expected 16 fast bass notes, got {len(result)}"
+    assert all(r.pitch == 48 for r in result)
+
+
+def test_staccato_bass_with_spaced_attacks_is_retained():
+    """8 staccato 70 ms notes with 250 ms attack spacing must survive."""
+    notes = [n(48, i * 0.25, i * 0.25 + 0.07) for i in range(8)]
+    result = bass(notes)
+    assert len(result) == 8, f"Expected 8 staccato bass notes, got {len(result)}"
+
+
+def test_quiet_bass_notes_above_minimum_duration_are_retained():
+    """Quiet bass notes (velocity 28) with 250 ms duration must survive."""
+    notes = [n(48, i * 0.5, i * 0.5 + 0.25, velocity=28) for i in range(8)]
+    result = bass(notes)
+    assert len(result) == 8, f"Expected 8 quiet bass notes, got {len(result)}"
+
+
+def test_staccato_bass_does_not_get_extended_to_full_grid_minimum():
+    """95 ms staccato bass note must not be extended to 125 ms (one sixteenth at 120 BPM)."""
+    notes = [n(48, i * 0.25, i * 0.25 + 0.095) for i in range(8)]
+    result = bass(notes)
+    assert len(result) == 8
+    # None of the notes should be extended to >= 125 ms
+    for r in result:
+        assert r.end - r.start < 0.125, (
+            f"Staccato bass note extended to {(r.end - r.start) * 1000:.1f} ms, expected < 125 ms"
+        )
+
+
+def test_very_short_bass_glitch_fragments_are_still_deleted():
+    """20 ms notes with no spacing context are still deleted (genuine glitch)."""
+    notes = [n(48, i * 0.02, i * 0.02 + 0.02) for i in range(10)]
+    result = bass(notes)
+    assert len(result) == 0, f"Expected 0 glitch fragments, got {len(result)}"
+
+
+def test_very_quiet_bass_glitch_is_still_deleted():
+    """Velocity 10 notes are always deleted regardless of duration."""
+    notes = [n(48, i * 0.5, i * 0.5 + 0.3, velocity=10) for i in range(5)]
+    result = bass(notes)
+    assert len(result) == 0, f"Expected 0 very-quiet glitch notes, got {len(result)}"
+
+
+def test_short_bass_note_with_close_repeat_is_deleted():
+    """50 ms notes spaced only 60 ms apart (IOI < 150 ms) are deleted as glitch repeats."""
+    # IOI = 60 ms < 150 ms threshold
+    notes = [n(48, i * 0.06, i * 0.06 + 0.05) for i in range(8)]
+    result = bass(notes)
+    assert len(result) == 0, (
+        f"Expected glitch repeats to be deleted, got {len(result)}"
+    )
+
+
+def test_bass_cleanup_does_not_affect_other_roles():
+    """The bass-specific filter must not change behavior for 'other' or 'vocals'."""
+    # Same quiet notes that would survive bass cleanup should still be filtered for 'other'
+    quiet_notes = [n(60, i * 0.5, i * 0.5 + 0.25, velocity=28) for i in range(4)]
+    other_result = clean_notes(quiet_notes, role='other', detail='balanced',
+                               tempo_bpm=120, grid='sixteenth')
+    # 'other' velocity floor is 32 so velocity=28 should be filtered out
+    assert len(other_result) == 0, (
+        f"Expected other-role quiet notes filtered, got {len(other_result)}"
+    )
+
+
+def test_bass_cleanup_does_not_affect_detailed_mode():
+    """In detailed mode, the original minimum and velocity floor remain unchanged."""
+    # Velocity 28 short note should survive in detailed mode (velocity_floor=24)
+    notes = [n(48, i * 0.5, i * 0.5 + 0.3, velocity=28) for i in range(4)]
+    detailed_result = clean_notes(notes, role='bass', detail='detailed',
+                                  tempo_bpm=120, grid='sixteenth')
+    assert len(detailed_result) == 4, (
+        f"Expected detailed bass to retain velocity-28 notes, got {len(detailed_result)}"
+    )

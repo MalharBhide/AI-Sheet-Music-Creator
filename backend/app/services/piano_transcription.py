@@ -285,11 +285,15 @@ class _GeneralEngine:
 
 def transcribe(audio_path: Path, midi_path: Path, options: ScoreOptions, *,
                progress_callback: Callable[[float], None] | None = None,
-               piano_model_path: Path | None = None) -> dict:
+               piano_model_path: Path | None = None,
+               _stage_trace: Callable[[str, list], None] | None = None) -> dict:
     """Separate full mixes before inference; use a dedicated model for solo piano.
 
     Full-mix output is a piano arrangement, not an exact original piano score.
     No unavailable engine is silently replaced with a different one.
+
+    _stage_trace, when provided, is called with (stage_name, notes_snapshot) after
+    each pipeline mutation.  It is never called in normal production runs.
     """
     import pretty_midi
 
@@ -346,6 +350,9 @@ def transcribe(audio_path: Path, midi_path: Path, options: ScoreOptions, *,
     numerator, denominator = map(int, options.time_signature.split("/"))
     midi.time_signature_changes.append(pretty_midi.TimeSignature(numerator, denominator, 0))
     timing_offset = estimate_grid_phase(timing_notes, tempo_bpm=bpm, grid=options.grid)
+    if _stage_trace is not None:
+        for role, part in parts.items():
+            _stage_trace(f"raw_detector_{role}", list(part.notes))
     retained = {}
     for role, part in parts.items():
         for item in part.notes:
@@ -357,8 +364,12 @@ def transcribe(audio_path: Path, midi_path: Path, options: ScoreOptions, *,
                                             tempo_bpm=bpm, grid='sixteenth'))
         else:
             precise_count = 0
-        part.notes = clean_notes(part.notes, role=role, detail=detail, tempo_bpm=bpm,
-                                 grid=options.grid)
+        part.notes = clean_notes(
+            part.notes, role=role, detail=detail, tempo_bpm=bpm,
+            grid=options.grid,
+            _trace=(lambda ns, r=role: _stage_trace(f"after_clean_{r}", ns))
+            if _stage_trace is not None else None,
+        )
         if precise_count > len(part.notes) + max(2, before * .1):
             warnings.append('The simple eighth-note rhythm merges some fast melody notes. Choose Precise rhythm to retain more of the tune.')
         for item in part.notes:
@@ -371,15 +382,30 @@ def transcribe(audio_path: Path, midi_path: Path, options: ScoreOptions, *,
     bass_support_changes = 0
     if mode == "full_mix":
         melody_shift = arrange_melody_register(parts)
+        if _stage_trace is not None:
+            _stage_trace("after_arrange_melody_register_vocals",
+                         list(parts['vocals'].notes))
         # Reconcile duplicate low keys before choosing accompaniment voices,
         # so a redundant bass detection cannot occupy a backing voice slot.
         bass_support_changes = preserve_bass_releases(parts)
+        if _stage_trace is not None:
+            for role, part in parts.items():
+                _stage_trace(f"after_preserve_bass_releases_{role}", list(part.notes))
         parts['other'].notes = reduce_accompaniment(
-            parts['other'].notes, detail=detail, melody=parts['vocals'].notes)
+            parts['other'].notes, detail=detail, melody=parts['vocals'].notes,
+            _trace=(lambda ns: _stage_trace("after_reduce_accompaniment_other", ns))
+            if _stage_trace is not None else None,
+        )
         support_changes = preserve_melody_releases(parts)
+        if _stage_trace is not None:
+            for role, part in parts.items():
+                _stage_trace(f"after_preserve_melody_releases_{role}", list(part.notes))
         balance_piano_arrangement(parts)
         for role, part in parts.items():
             retained[role]['score'] = len(part.notes)
+    if _stage_trace is not None:
+        for role, part in parts.items():
+            _stage_trace(f"final_midi_{role}", list(part.notes))
     notes = [item for part in midi.instruments for item in part.notes]
     key_signature = estimate_key(notes)
     if not notes:
