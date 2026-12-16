@@ -1,0 +1,187 @@
+{
+  "version": "detector-routing-v1",
+  "source_comparison_sha256": "d47cb044fd6cb58a50531ac768c2186e3d6d9015512587a1e1a47097a9132133",
+  "source_manifest_sha256": "423e548ef6c22d21c330b83c24e34d0c9f6a2d1204daf73600398780da20929d",
+  "script_sha256": "a136262e4755a232f692b657b695247b1c7a593fd435fa3468c55ab30d162e1e",
+  "no_audio_inference": true,
+  "no_user_audio_or_scores": true,
+  "reserved_works_untouched": true,
+  "scope": "Solo-piano development set only. Does not cover separated stems, mixed instruments, or the production vocal+bass+accompaniment pipeline. Voice-limit survival uses the reference notes to show structural information loss, independent of detection accuracy.",
+  "upstream_detector_metrics": {
+    "basic_pitch_raw": {
+      "tp": 1728,
+      "predicted": 2852,
+      "reference": 2675,
+      "chords": 807,
+      "complete_chords": 369,
+      "precision": 0.605890603085554,
+      "recall": 0.6459813084112149,
+      "f1": 0.6252940112176588,
+      "false_positives": 1124,
+      "complete_chord_recall": 0.45724907063197023
+    },
+    "basic_pitch_plus_v9_verifier": {
+      "tp": 1718,
+      "predicted": 2773,
+      "reference": 2675,
+      "chords": 807,
+      "complete_chords": 365,
+      "precision": 0.6195456184637577,
+      "recall": 0.6422429906542056,
+      "f1": 0.630690161527166,
+      "false_positives": 1055,
+      "complete_chord_recall": 0.45229244114002476
+    },
+    "dedicated_piano_crnn": {
+      "tp": 2074,
+      "predicted": 2849,
+      "reference": 2675,
+      "chords": 807,
+      "complete_chords": 544,
+      "precision": 0.727974727974728,
+      "recall": 0.7753271028037383,
+      "f1": 0.7509051412020276,
+      "false_positives": 775,
+      "complete_chord_recall": 0.6741016109045849
+    },
+    "advantage_crnn_vs_bp_v9": {
+      "f1_delta": 0.1202,
+      "complete_chord_recall_delta": 0.2218,
+      "false_positives_delta": -280
+    }
+  },
+  "voice_limit_analysis": {
+    "reference_notes_total": 2730,
+    "left_staff_reference": 1282,
+    "right_staff_reference": 1448,
+    "with_melody_voice_limit": 2,
+    "without_melody_voice_limit": 3,
+    "accompaniment_candidates_with_melody": 2714,
+    "survived_with_melody": 560,
+    "survival_rate_with_melody": 0.206,
+    "accompaniment_candidates_without_melody": 2730,
+    "survived_without_melody": 861,
+    "survival_rate_without_melody": 0.315,
+    "interpretation": "The 2-voice limit drops 79% of accompaniment notes even with correct input. The 3-voice limit drops 68%. This structural loss applies equally to both detectors \u2014 improving detection alone cannot recover notes discarded by the voice limit. However, correct detections are more likely to survive scheduling than false detections (which also compete for slots).",
+    "per_work": [
+      {
+        "work": "musicnet/Bach/BWV862/WTK I, No. 17: Prelude and Fugue in A-flat major",
+        "reference_notes": 512,
+        "left_staff_reference": 203,
+        "right_staff_reference": 309,
+        "accompaniment_candidates_with_melody": 510,
+        "survived_voice_limit_with_melody_2": 100,
+        "survival_rate_with_melody": 0.196,
+        "accompaniment_candidates_without_melody": 512,
+        "survived_voice_limit_without_melody_3": 145,
+        "survival_rate_without_melody": 0.283
+      },
+      {
+        "work": "musicnet/Bach/BWV864/WTK I, No. 19: Prelude and Fugue in A major",
+        "reference_notes": 441,
+        "left_staff_reference": 159,
+        "right_staff_reference": 282,
+        "accompaniment_candidates_with_melody": 437,
+        "survived_voice_limit_with_melody_2": 108,
+        "survival_rate_with_melody": 0.247,
+        "accompaniment_candidates_without_melody": 441,
+        "survived_voice_limit_without_melody_3": 168,
+        "survival_rate_without_melody": 0.381
+      },
+      {
+        "work": "musicnet/Beethoven/OP31NO3/Piano Sonata No 18 in E-flat major",
+        "reference_notes": 417,
+        "left_staff_reference": 177,
+        "right_staff_reference": 240,
+        "accompaniment_candidates_with_melody": 413,
+        "survived_voice_limit_with_melody_2": 57,
+        "survival_rate_with_melody": 0.138,
+        "accompaniment_candidates_without_melody": 417,
+        "survived_voice_limit_without_melody_3": 83,
+        "survival_rate_without_melody": 0.199
+      },
+      {
+        "work": "musicnet/Beethoven/OP53/Piano Sonata No 21 in C major",
+        "reference_notes": 753,
+        "left_staff_reference": 423,
+        "right_staff_reference": 330,
+        "accompaniment_candidates_with_melody": 748,
+        "survived_voice_limit_with_melody_2": 119,
+        "survival_rate_with_melody": 0.159,
+        "accompaniment_candidates_without_melody": 753,
+        "survived_voice_limit_without_melody_3": 176,
+        "survival_rate_without_melody": 0.234
+      },
+      {
+        "work": "musicnet/Schubert/D958/Piano Sonata in C minor",
+        "reference_notes": 607,
+        "left_staff_reference": 320,
+        "right_staff_reference": 287,
+        "accompaniment_candidates_with_melody": 606,
+        "survived_voice_limit_with_melody_2": 176,
+        "survival_rate_with_melody": 0.29,
+        "accompaniment_candidates_without_melody": 607,
+        "survived_voice_limit_without_melody_3": 289,
+        "survival_rate_without_melody": 0.476
+      }
+    ]
+  },
+  "estimated_post_arrangement": {
+    "with_melody_2_voice_limit": {
+      "basic_pitch_plus_v9": {
+        "tp_before_arrangement": 1718,
+        "tp_estimated_after_arrangement": 354,
+        "estimated_precision": 0.6189,
+        "estimated_recall": 0.1323,
+        "estimated_f1": 0.218,
+        "note": "Upper bound; false detections also consume voice slots"
+      },
+      "piano_crnn": {
+        "tp_before_arrangement": 2074,
+        "tp_estimated_after_arrangement": 428,
+        "estimated_precision": 0.7279,
+        "estimated_recall": 0.16,
+        "estimated_f1": 0.2623,
+        "note": "Upper bound; false detections also consume voice slots"
+      }
+    },
+    "without_melody_3_voice_limit": {
+      "basic_pitch_plus_v9": {
+        "tp_before_arrangement": 1718,
+        "tp_estimated_after_arrangement": 542,
+        "estimated_precision": 0.6194,
+        "estimated_recall": 0.2026,
+        "estimated_f1": 0.3054,
+        "note": "Upper bound; false detections also consume voice slots"
+      },
+      "piano_crnn": {
+        "tp_before_arrangement": 2074,
+        "tp_estimated_after_arrangement": 654,
+        "estimated_precision": 0.7275,
+        "estimated_recall": 0.2445,
+        "estimated_f1": 0.366,
+        "note": "Upper bound; false detections also consume voice slots"
+      }
+    }
+  },
+  "staff_split_reference": {
+    "left_staff_notes": 1282,
+    "right_staff_notes": 1448,
+    "left_staff_pct": 0.47,
+    "right_staff_pct": 0.53,
+    "note": "Left staff (pitch < 60) covers bass register. These notes are also filtered by LeftHandPresence V43 in the bass path. The other-stem path (accompaniment) handles notes from both staves; wrong low-register accompaniment notes appear in the left hand without any bass-specific filter."
+  },
+  "decision": {
+    "evidence_strength_on_solo_piano": "strong",
+    "evidence_statement": "CRNN improves F1, chord recovery, and false positives simultaneously on solo-piano development data.",
+    "voice_limit_note": "The 2-voice limit discards 79% of accompaniment candidates. Even a substantially better detector would lose most of its advantage at arrangement time. Fixing the arrangement scoring objective may be higher impact than improving upstream detection.",
+    "missing_evidence": [
+      "Separated-stem performance (requires Demucs + detector on actual songs)",
+      "Mixed-instrument accompaniment accuracy",
+      "False detection rate on non-piano content in separated stems",
+      "Production pipeline end-to-end accuracy"
+    ],
+    "recommendation": "Investigate arrangement scoring before detector routing",
+    "next_step": "Run acoustic trace tool on a licensed mixed-song fixture to measure per-stage note survival through separation, detection, and arrangement. Compare arrangement scoring (duration \u00d7 velocity) against a confidence-weighted alternative on the same fixture."
+  }
+}
