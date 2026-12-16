@@ -1,0 +1,308 @@
+{
+  "version": "scoring-comparison-v1",
+  "scoring_modes_tested": [
+    "duration_x_velocity",
+    "velocity",
+    "capped_duration_x_velocity",
+    "harmonic_weighted"
+  ],
+  "scoring_labels": {
+    "duration_x_velocity": "A: duration\u00d7velocity (baseline)",
+    "velocity": "B: velocity only",
+    "capped_duration_x_velocity": "C: capped duration\u00d7velocity",
+    "harmonic_weighted": "E: harmonic weighted"
+  },
+  "adversarial_cases": [
+    {
+      "name": "loud_incorrect_chord_tone",
+      "description": "Loud long false detection (vel 110) vs. quieter correct notes (vel 70, 65)",
+      "reference_count": 2,
+      "candidate_count": 3,
+      "duration_x_velocity": {
+        "precision": 0.5,
+        "recall": 0.5,
+        "f1": 0.5,
+        "matched": 1,
+        "missing": 1,
+        "extra": 1,
+        "chord_recovery": 0.0,
+        "survived": 2
+      },
+      "velocity": {
+        "precision": 0.5,
+        "recall": 0.5,
+        "f1": 0.5,
+        "matched": 1,
+        "missing": 1,
+        "extra": 1,
+        "chord_recovery": 0.0,
+        "survived": 2
+      },
+      "capped_duration_x_velocity": {
+        "precision": 0.5,
+        "recall": 0.5,
+        "f1": 0.5,
+        "matched": 1,
+        "missing": 1,
+        "extra": 1,
+        "chord_recovery": 0.0,
+        "survived": 2
+      },
+      "harmonic_weighted": {
+        "precision": 0.5,
+        "recall": 0.5,
+        "f1": 0.5,
+        "matched": 1,
+        "missing": 1,
+        "extra": 1,
+        "chord_recovery": 0.0,
+        "survived": 2
+      }
+    },
+    {
+      "name": "short_false_vs_sustained_correct",
+      "description": "Short loud false detections (dur 0.1 s, vel 90) vs. sustained correct (dur 2s, vel 70)",
+      "reference_count": 1,
+      "candidate_count": 9,
+      "duration_x_velocity": {
+        "precision": 0.1111111111111111,
+        "recall": 1.0,
+        "f1": 0.19999999999999998,
+        "matched": 1,
+        "missing": 0,
+        "extra": 8,
+        "chord_recovery": null,
+        "survived": 9
+      },
+      "velocity": {
+        "precision": 0.1111111111111111,
+        "recall": 1.0,
+        "f1": 0.19999999999999998,
+        "matched": 1,
+        "missing": 0,
+        "extra": 8,
+        "chord_recovery": null,
+        "survived": 9
+      },
+      "capped_duration_x_velocity": {
+        "precision": 0.1111111111111111,
+        "recall": 1.0,
+        "f1": 0.19999999999999998,
+        "matched": 1,
+        "missing": 0,
+        "extra": 8,
+        "chord_recovery": null,
+        "survived": 9
+      },
+      "harmonic_weighted": {
+        "precision": 0.1111111111111111,
+        "recall": 1.0,
+        "f1": 0.19999999999999998,
+        "matched": 1,
+        "missing": 0,
+        "extra": 8,
+        "chord_recovery": null,
+        "survived": 9
+      }
+    },
+    {
+      "name": "quiet_genuine_bass",
+      "description": "Quiet genuine bass (vel 30) alongside louder correct + loud incorrect",
+      "reference_count": 2,
+      "candidate_count": 3,
+      "duration_x_velocity": {
+        "precision": 0.5,
+        "recall": 0.5,
+        "f1": 0.5,
+        "matched": 1,
+        "missing": 1,
+        "extra": 1,
+        "chord_recovery": 0.0,
+        "survived": 2
+      },
+      "velocity": {
+        "precision": 0.5,
+        "recall": 0.5,
+        "f1": 0.5,
+        "matched": 1,
+        "missing": 1,
+        "extra": 1,
+        "chord_recovery": 0.0,
+        "survived": 2
+      },
+      "capped_duration_x_velocity": {
+        "precision": 0.5,
+        "recall": 0.5,
+        "f1": 0.5,
+        "matched": 1,
+        "missing": 1,
+        "extra": 1,
+        "chord_recovery": 0.0,
+        "survived": 2
+      },
+      "harmonic_weighted": {
+        "precision": 0.5,
+        "recall": 0.5,
+        "f1": 0.5,
+        "matched": 1,
+        "missing": 1,
+        "extra": 1,
+        "chord_recovery": 0.0,
+        "survived": 2
+      }
+    },
+    {
+      "name": "chord_transitions",
+      "description": "Chord transitions \u2014 all notes are correct, voice limit may clip some",
+      "reference_count": 8,
+      "candidate_count": 8,
+      "duration_x_velocity": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": 8,
+        "missing": 0,
+        "extra": 0,
+        "chord_recovery": 1.0,
+        "survived": 8
+      },
+      "velocity": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": 8,
+        "missing": 0,
+        "extra": 0,
+        "chord_recovery": 1.0,
+        "survived": 8
+      },
+      "capped_duration_x_velocity": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": 8,
+        "missing": 0,
+        "extra": 0,
+        "chord_recovery": 1.0,
+        "survived": 8
+      },
+      "harmonic_weighted": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "matched": 8,
+        "missing": 0,
+        "extra": 0,
+        "chord_recovery": 1.0,
+        "survived": 8
+      }
+    },
+    {
+      "name": "dense_chord_all_correct",
+      "description": "4-note chord, all correct, voice limit 2 must drop 2",
+      "reference_count": 4,
+      "candidate_count": 4,
+      "duration_x_velocity": {
+        "precision": 1.0,
+        "recall": 0.5,
+        "f1": 0.6666666666666666,
+        "matched": 2,
+        "missing": 2,
+        "extra": 0,
+        "chord_recovery": 0.0,
+        "survived": 2
+      },
+      "velocity": {
+        "precision": 1.0,
+        "recall": 0.5,
+        "f1": 0.6666666666666666,
+        "matched": 2,
+        "missing": 2,
+        "extra": 0,
+        "chord_recovery": 0.0,
+        "survived": 2
+      },
+      "capped_duration_x_velocity": {
+        "precision": 1.0,
+        "recall": 0.5,
+        "f1": 0.6666666666666666,
+        "matched": 2,
+        "missing": 2,
+        "extra": 0,
+        "chord_recovery": 0.0,
+        "survived": 2
+      },
+      "harmonic_weighted": {
+        "precision": 1.0,
+        "recall": 0.5,
+        "f1": 0.6666666666666666,
+        "matched": 2,
+        "missing": 2,
+        "extra": 0,
+        "chord_recovery": 0.0,
+        "survived": 2
+      }
+    },
+    {
+      "name": "staccato_accompaniment",
+      "description": "Staccato short notes (vel 72) vs. one sustained note (vel 60)",
+      "reference_count": 8,
+      "candidate_count": 9,
+      "duration_x_velocity": {
+        "precision": 0.8888888888888888,
+        "recall": 1.0,
+        "f1": 0.9411764705882353,
+        "matched": 8,
+        "missing": 0,
+        "extra": 1,
+        "chord_recovery": null,
+        "survived": 9
+      },
+      "velocity": {
+        "precision": 0.8888888888888888,
+        "recall": 1.0,
+        "f1": 0.9411764705882353,
+        "matched": 8,
+        "missing": 0,
+        "extra": 1,
+        "chord_recovery": null,
+        "survived": 9
+      },
+      "capped_duration_x_velocity": {
+        "precision": 0.8888888888888888,
+        "recall": 1.0,
+        "f1": 0.9411764705882353,
+        "matched": 8,
+        "missing": 0,
+        "extra": 1,
+        "chord_recovery": null,
+        "survived": 9
+      },
+      "harmonic_weighted": {
+        "precision": 0.8888888888888888,
+        "recall": 1.0,
+        "f1": 0.9411764705882353,
+        "matched": 8,
+        "missing": 0,
+        "extra": 1,
+        "chord_recovery": null,
+        "survived": 9
+      }
+    }
+  ],
+  "baseline_other_stem_comparison": {},
+  "recommendation": {
+    "selected_scoring": "duration_x_velocity",
+    "mode_scores": {
+      "duration_x_velocity": 4.5,
+      "velocity": 4.5,
+      "capped_duration_x_velocity": 4.5,
+      "harmonic_weighted": 4.5
+    },
+    "improvements_on_baseline": [],
+    "rationale": "Selected 'duration_x_velocity' based on adversarial fixture scoring (reward correct, penalise extra). Score vs baseline: 4.5 vs 4.5.",
+    "caveat": "This selection is based on controlled adversarial cases only. Measure on the acoustic baseline before deploying any change."
+  },
+  "no_audio_inference": true,
+  "no_user_audio_or_scores": true
+}

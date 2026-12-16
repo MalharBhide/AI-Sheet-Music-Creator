@@ -513,12 +513,56 @@ def remove_melody_octave_doublings(notes: list, melody: list) -> list:
     return [item for item in notes if id(item) not in removed]
 
 
+_SCORING_DURATION_X_VEL = 'duration_x_velocity'
+_SCORING_VELOCITY = 'velocity'
+_SCORING_CAPPED = 'capped_duration_x_velocity'
+_SCORING_HARMONIC = 'harmonic_weighted'
+
+ACCOMPANIMENT_SCORING_MODES = (_SCORING_DURATION_X_VEL, _SCORING_VELOCITY,
+                                _SCORING_CAPPED, _SCORING_HARMONIC)
+
+
+def _accompaniment_score(item, all_candidates, scoring, duration_cap=2.0):
+    """Return a non-negative scheduling weight for one note given the scoring mode.
+
+    scoring='duration_x_velocity'   — current production default.
+    scoring='velocity'               — velocity only; duration does not contribute.
+    scoring='capped_duration_x_velocity' — duration capped at duration_cap seconds
+                                           before multiplying, preventing very long
+                                           loud notes from dominating completely.
+    scoring='harmonic_weighted'      — velocity × (1 + 0.5 × fraction of same-chord
+                                       pitches present), rewarding notes that land in
+                                       a supported simultaneous group.
+    """
+    dur = item.end - item.start
+    vel = item.velocity
+    if scoring == _SCORING_VELOCITY:
+        return float(vel)
+    if scoring == _SCORING_CAPPED:
+        return min(dur, duration_cap) * vel
+    if scoring == _SCORING_HARMONIC:
+        # Count how many other candidate notes attack within 40 ms of this one.
+        # A note in a denser simultaneous cluster receives a small bonus.
+        simultaneous = sum(1 for n in all_candidates
+                           if n is not item and abs(n.start - item.start) <= 0.04)
+        # Cap the bonus at 0.5 × velocity to avoid swamping duration/velocity signal.
+        harmonic_bonus = min(simultaneous, 4) / 4 * 0.5 * vel
+        return dur * (vel + harmonic_bonus)
+    # Default: duration × velocity
+    return dur * vel
+
+
 def reduce_accompaniment(notes: list, *, detail: str, melody: list | None = None,
+                         scoring: str = _SCORING_DURATION_X_VEL,
                          _trace=None) -> list:
     """Choose complete supporting lines without stealing a held note's release.
 
     Each pass selects a non-overlapping line by weighted interval scheduling.
-    Duration times velocity favors sustained support over tiny loud fragments.
+    The scoring mode controls how notes are ranked:
+      'duration_x_velocity'           — production default; sustain × loudness.
+      'velocity'                      — loudness only; short and long notes equal.
+      'capped_duration_x_velocity'    — duration capped at 2 s before multiplying.
+      'harmonic_weighted'             — adds a bonus for simultaneous chord context.
     Balanced arrangements keep two supporting voices below an available melody;
     the separate bass and melody are never reduced here. This is arrangement,
     not a new claim about which detected pitches are correct.
@@ -554,7 +598,8 @@ def reduce_accompaniment(notes: list, *, detail: str, melody: list | None = None
         predecessors, take = [], []
         for index, item in enumerate(candidates):
             previous = bisect_right(ends, item.start, hi=index)
-            score = scores[previous] + (item.end - item.start) * item.velocity
+            score = scores[previous] + _accompaniment_score(
+                item, candidates, scoring)
             predecessors.append(previous)
             take.append(score > scores[-1])
             scores.append(max(scores[-1], score))
