@@ -91,27 +91,44 @@ $0 — all work local CPU.
 
 ## Remaining Work
 
-### Sub-Task 2 — Evaluate piano CRNN as other-stem detector
-- Status: `[-] in progress`
-- Requires: 15 MusicNet development WAVs (~60 MB; must stream 11.1 GB archive selectively)
-- Script to write: `scripts/evaluate_detector_routing.py`
-- Measures: note F1, complete-chord recovery, both hands independently,
-  voice-limit survival (2 voices with melody, 3 without)
-- Configurations A/B/C/D: Basic Pitch raw, Basic Pitch + V9, Piano CRNN raw,
-  Piano CRNN + range filter
-- Decision output: `docs/detector-routing-v1.md`
+### Sub-Task 2 — Detector routing analysis (COMPLETE, commit 01e5531)
+- **What changed:** `scripts/evaluate_detector_routing.py` uses existing detector
+  comparison report + embedded reference notes to measure voice-limit survival.
+- **Key finding:** The 2-voice arrangement limit drops 79% of reference accompaniment
+  notes before the detector choice even matters. Fixing `reduce_accompaniment` scoring
+  is higher-impact than changing the upstream detector.
+- **Piano CRNN advantage confirmed:** +0.12 F1, +0.22 chord recovery, -280 false positives
+  vs Basic Pitch + V9 on solo-piano development data. But this advantage exists only
+  upstream; most of it is lost in the voice-limit scheduler.
+- **Scope limitation documented:** solo-piano only; separated-stem performance not measured.
+- **8 new tests** in `test_evaluate_detector_routing.py`; 429 total backend tests pass.
+- **Decision:** Investigate arrangement scoring (duration × velocity) before routing change.
 
-### Pending deployment
+## Pending Deployment
 - `docker compose up -d --build` needed to deploy all three completed sub-tasks to website
 - Confirm running container SHA matches current source after rebuild
 
+## Remaining Work
+
+### Next Priority — Arrangement scoring investigation
+The evidence from Sub-Task 2 reveals that `reduce_accompaniment` with the duration × velocity
+scheduling drops 79% of reference notes. The recommended next investigation:
+
+1. **Replace duration × velocity with note-velocity-only scoring** in `reduce_accompaniment`
+   as a controlled experiment. This would give sustained quiet chord tones equal standing with
+   loud fragments. Measure using the diagnostic fixtures and the synthetic mixed fixture.
+
+2. **Run the acoustic trace tool** (`scripts/diagnose_transcription_pipeline.py --mode acoustic`)
+   on the existing piano-study fixture with the piano CRNN to get a live baseline.
+
+3. **Acquire separated-stem test data** to measure whether the CRNN's upstream advantage
+   survives separation artifacts before any detector routing change.
+
 ## Exact Next Action
 
-1. Run the symbolic diagnostic to get a fresh baseline with the updated source:
-   ```sh
-   PYTHONPATH=backend python scripts/diagnose_transcription_pipeline.py \
-     --root . --output docs/diagnostics/pipeline-audit-v2/report.json
-   ```
-2. Begin Sub-Task 2: check whether MusicNet WAVs from previous experiments
-   are referenced in `training/results/` and can be streamed selectively.
-3. Write `scripts/evaluate_detector_routing.py`.
+Deploy the three committed milestones to the running website containers:
+```sh
+docker compose up -d --build
+```
+Then present the findings to the user and propose the arrangement scoring investigation
+as the next bounded sub-task.
