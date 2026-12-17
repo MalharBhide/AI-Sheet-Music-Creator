@@ -108,14 +108,16 @@ class TestV10FilterBehavior:
         assert len(midi.instruments[0].notes) == 2
 
     def test_v10_rejects_octave_overtone_note(self, monkeypatch, tmp_path):
-        """V10 must reject a note whose octave fundamental is concurrent (confidence 1.0 >= 0.85)."""
+        """V10 must reject a note whose octave fundamental is concurrent (confidence 1.0 >= 1.0)
+        and whose pitch is at or above V10_MIN_PITCH (C6 = MIDI 84)."""
         torch = pytest.importorskip('torch')
         verifier, _ = _make_verifier_v9_mocked(monkeypatch, tmp_path)
 
-        # C4 (60) is the genuine chord tone; C5 (72) is the spurious octave overtone.
+        # C5 (72) is the genuine chord tone; C6 (84) is the spurious octave overtone.
+        # V10_MIN_PITCH = 84, so only pitch >= 84 notes can be rejected.
         notes = [
-            SimpleNamespace(pitch=60, start=0.1, end=0.5, velocity=80),  # genuine
-            SimpleNamespace(pitch=72, start=0.1, end=0.5, velocity=50),  # overtone — should be rejected
+            SimpleNamespace(pitch=72, start=0.1, end=0.5, velocity=80),  # genuine
+            SimpleNamespace(pitch=84, start=0.1, end=0.5, velocity=50),  # overtone — should be rejected
         ]
         path, midi = self._setup_filter(monkeypatch, tmp_path, notes, torch)
         verifier.model = lambda _: torch.full((2,), 2.)
@@ -143,7 +145,7 @@ class TestV10FilterBehavior:
         rejected = verifier.filter(path, {}, midi)
         assert rejected == 1
         assert len(midi.instruments[0].notes) == 1
-        assert midi.instruments[0].notes[0].pitch == 60  # genuine tone kept
+        assert midi.instruments[0].notes[0].pitch == 72  # genuine tone kept
 
     def test_v10_does_not_reject_below_threshold(self, monkeypatch, tmp_path):
         """P5 harmonic (0.85) is below threshold 1.0 — must NOT be rejected (genuine chord tone)."""

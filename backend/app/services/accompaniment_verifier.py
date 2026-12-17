@@ -82,14 +82,22 @@ BOUNDARY_GUARDIAN_CHECKPOINT = CHECKPOINT.parent / 'repeat-boundary-guardian-v1.
 BOUNDARY_GUARDIAN_SHA256 = '16bd14e045450195d704f5dcdff3edff0382237b99e5760c7ffec65c59f41b40'
 
 # V10 harmonic-series classifier checkpoint (optional — absent = V9 fallback).
-# Path is relative to the workspace root (one level above the backend directory).
-V10_CHECKPOINT = Path(__file__).resolve().parents[3] / 'training/results/verifier-v10-candidate/model.pt'
+# Stored in app/assets alongside all other model assets so it is included in
+# the Docker image without requiring the training/ directory.
+V10_CHECKPOINT = Path(__file__).resolve().parents[1] / 'assets/accompaniment-verifier-v10.pt'
 # Minimum harmonic_ratio_match confidence required for V10 to reject a note.
 # Threshold of 1.0 targets ONLY octave overtones (harmonic_ratio_match=1.0 exactly).
 # Fifth overtones (0.85) are exempt because a P5 above a concurrent bass note is
 # a valid chord tone (e.g. G above C in a C major chord). Octave doublings from
 # Basic Pitch are almost always false detections when the fundamental is audible.
 V10_HARMONIC_THRESHOLD = 1.0
+# Minimum MIDI pitch for V10 to apply.  Notes below this pitch are not rejected
+# even if an octave-lower concurrent note exists.  Chord doublings in the
+# C3–B5 register (pitch 48–83) are frequently valid melody or accompaniment
+# notes.  Only the very high treble register (C6 and above, pitch ≥ 84)
+# reliably contains spurious octave overtones from Basic Pitch without risk
+# of rejecting a genuine melody or chord tone.
+V10_MIN_PITCH = 84
 
 
 class AccompanimentVerifier:
@@ -305,15 +313,19 @@ class AccompanimentVerifier:
                     owners[owners == second] = first
         # --- V10 harmonic post-filter ---
         # Applied to notes that survived the V9 chain.  Only rejects notes
-        # where harmonic evidence is very strong (threshold ≥ 0.85), which
-        # targets octave and fifth overtones while leaving genuine chord tones.
+        # where harmonic evidence is very strong (threshold = 1.0 exactly),
+        # targeting octave overtones while leaving genuine chord tones.
+        # Restricted to pitch ≥ V10_MIN_PITCH (C5 = MIDI 72) because chord
+        # doublings in the mid register are valid accompaniment notes.
         if self.v10_clf is not None:
             surviving_notes = [n for n, ok in zip(notes, keep) if ok]
             if surviving_notes:
                 hf = harmonic_features(surviving_notes)  # (n_surviving, 3)
                 harmonic_ratio_col = hf[:, 0]  # harmonic_ratio_match column
-                # Only reject if harmonic evidence is strong enough.
-                v10_reject = harmonic_ratio_col >= V10_HARMONIC_THRESHOLD
+                # Only reject if harmonic evidence is strong enough AND the
+                # note is in the high treble register (pitch ≥ V10_MIN_PITCH).
+                v10_reject = (harmonic_ratio_col >= V10_HARMONIC_THRESHOLD) & \
+                             np.array([n.pitch >= V10_MIN_PITCH for n in surviving_notes])
                 # Map back to full note indices.
                 surviving_indices = [i for i, ok in enumerate(keep) if ok]
                 for local_i, global_i in enumerate(surviving_indices):
