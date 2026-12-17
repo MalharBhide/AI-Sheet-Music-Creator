@@ -12,6 +12,90 @@ FEATURE_NAMES = (
     'cqt_semitone_above', 'cqt_octave_below', 'cqt_octave_above', 'cqt_nineteen_below',
 )
 
+# Harmonic-series feature names (computed from concurrent MIDI notes, no audio required).
+HARMONIC_FEATURE_VERSION = 'harmonic-evidence-v1'
+HARMONIC_FEATURE_NAMES = (
+    'harmonic_ratio_match',
+    'fundamental_present',
+    'harmonic_index',
+)
+
+# Semitone intervals that correspond to low-order harmonic relationships.
+# A note is a potential overtone of a concurrent note if the concurrent note
+# lies this many semitones BELOW it.
+_HARMONIC_INTERVALS = (12, 7, 4, 3)  # octave, P5, M3, m3
+_HARMONIC_WEIGHTS = (1.0, 0.85, 0.70, 0.55)  # confidence per interval
+
+
+def harmonic_features(notes, onset_window=0.05):
+    """Compute harmonic-series features for each note based on concurrent pitches.
+
+    Parameters
+    ----------
+    notes:
+        Iterable of note-like objects with `.pitch`, `.start`, `.end`,
+        `.velocity` attributes (MIDI values).
+    onset_window:
+        Two notes are considered concurrent if their onsets are within this
+        many seconds of each other (default 50 ms).
+
+    Returns
+    -------
+    np.ndarray of shape (len(notes), 3) with columns:
+        harmonic_ratio_match  — min-confidence harmonic match [0–1]; 0 means
+                                no harmonic relationship found, >0 means at
+                                least one concurrent note lies at a harmonic
+                                interval below this note.
+        fundamental_present   — 1.0 if a note exactly 12 semitones below
+                                (octave fundamental) is present, else 0.0.
+        harmonic_index        — estimated harmonic index normalised to [0–1]
+                                by dividing by 8 (1=fundamental, 2=octave, …).
+    """
+    note_list = list(notes)
+    n = len(note_list)
+    if n == 0:
+        return np.empty((0, len(HARMONIC_FEATURE_NAMES)), dtype=np.float32)
+
+    pitches = np.array([int(item.pitch) for item in note_list])
+    starts = np.array([float(item.start) for item in note_list])
+
+    rows = []
+    for i, item in enumerate(note_list):
+        pitch = int(item.pitch)
+        start = float(item.start)
+        # Indices of concurrent notes (excluding the note itself).
+        concurrent = np.where(
+            (np.abs(starts - start) <= onset_window) & (np.arange(n) != i)
+        )[0]
+        concurrent_pitches = pitches[concurrent]
+
+        # --- harmonic_ratio_match ---
+        best_conf = 0.0
+        best_index = 1  # 1 = fundamental (no overtone relationship)
+        for interval, weight in zip(_HARMONIC_INTERVALS, _HARMONIC_WEIGHTS):
+            fundamental_pitch = pitch - interval
+            if np.any(concurrent_pitches == fundamental_pitch):
+                if weight > best_conf:
+                    best_conf = weight
+                # Harmonic index: octave→2, fifth→3, major-third→5, minor-third→6
+                # Map interval to harmonic series index
+                harmonic_idx = {12: 2, 7: 3, 4: 5, 3: 6}[interval]
+                if best_index == 1 or harmonic_idx < best_index:
+                    best_index = harmonic_idx
+
+        # --- fundamental_present ---
+        fundamental_present = 1.0 if np.any(concurrent_pitches == pitch - 12) else 0.0
+
+        # --- harmonic_index (normalised by 8) ---
+        harmonic_index_norm = best_index / 8.0
+
+        rows.append([float(best_conf), fundamental_present, harmonic_index_norm])
+
+    result = np.asarray(rows, dtype=np.float32)
+    if not np.isfinite(result).all():
+        raise ValueError('Non-finite harmonic evidence')
+    return result
+
 CONTEXT_VERSION = 'note-evidence-context-v2'
 CONTEXT_NAMES = (
     'note_attack_rise', 'note_pre_attack', 'note_post_attack',

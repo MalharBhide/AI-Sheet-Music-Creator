@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "seed": 20240101,
+  "manifest_path": "training/results/harmonic-negatives-v1/observation-manifest.json",
+  "manifest_sha256": "dbe31968b2def11ce86a910fb2b07aee20641a014d3a251f35b8018c352cd454",
+  "n_train_positives": 8649,
+  "n_train_negatives": 8649,
+  "n_val_positives": 2730,
+  "n_val_negatives": 2730,
+  "n_estimators_used": 159,
+  "feature_names": [
+    "harmonic_ratio_match",
+    "fundamental_present",
+    "harmonic_index",
+    "pitch_norm",
+    "duration_norm",
+    "velocity_norm"
+  ],
+  "validation": {
+    "f1": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "fp_rate_harmonic_negatives": 0.0,
+    "fn_rate_genuine_positives": 0.0
+  },
+  "training_time_seconds": 1.0924022197723389,
+  "gates": {
+    "f1_vs_v9": "manual check required (run acoustic trace on fixtures)",
+    "melody_over_chords_chord_recovery_target": ">=0.60",
+    "chord_progression_no_regression": "manual check required"
+  },
+  "notes": "V10 is a harmonic-series pitch-geometry classifier. It operates on concurrent MIDI note pitches (no audio). It is used as a post-processing filter AFTER the V9 verifier chain. V9 baseline remains selectable for rollback via CHECKPOINT path. No user audio or reserved test sets were used in training."
+}

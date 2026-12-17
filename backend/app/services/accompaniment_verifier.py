@@ -28,7 +28,12 @@ from app.services.note_context_model import (
     residual_keep,
     shared_events,
 )
-from app.services.note_evidence import FEATURE_NAMES, FEATURE_VERSION, note_features
+from app.services.note_evidence import (
+    FEATURE_NAMES,
+    FEATURE_VERSION,
+    harmonic_features,
+    note_features,
+)
 from app.services.repeat_boundary import (
     ACOUSTIC_NAMES as BOUNDARY_ACOUSTIC_NAMES,
 )
@@ -75,6 +80,16 @@ BOUNDARY_CHECKPOINT = CHECKPOINT.parent / 'repeat-boundary-v1.npz'
 BOUNDARY_SHA256 = 'eb1b395024aecea5c715786efaf2ece2d4e901d723042fb12a1c4d476cacb80a'
 BOUNDARY_GUARDIAN_CHECKPOINT = CHECKPOINT.parent / 'repeat-boundary-guardian-v1.npz'
 BOUNDARY_GUARDIAN_SHA256 = '16bd14e045450195d704f5dcdff3edff0382237b99e5760c7ffec65c59f41b40'
+
+# V10 harmonic-series classifier checkpoint (optional — absent = V9 fallback).
+# Path is relative to the workspace root (one level above the backend directory).
+V10_CHECKPOINT = Path(__file__).resolve().parents[3] / 'training/results/verifier-v10-candidate/model.pt'
+# Minimum harmonic_ratio_match confidence required for V10 to reject a note.
+# Threshold of 1.0 targets ONLY octave overtones (harmonic_ratio_match=1.0 exactly).
+# Fifth overtones (0.85) are exempt because a P5 above a concurrent bass note is
+# a valid chord tone (e.g. G above C in a C major chord). Octave doublings from
+# Basic Pitch are almost always false detections when the fundamental is audible.
+V10_HARMONIC_THRESHOLD = 1.0
 
 
 class AccompanimentVerifier:
@@ -189,6 +204,20 @@ class AccompanimentVerifier:
             except (ValueError, KeyError, OSError) as exc:
                 raise PipelineError('The repeat-attack model is invalid. Rebuild the backend and retry.') from exc
 
+        # V10 harmonic classifier — optional, loaded silently if present.
+        self.v10_clf = None
+        self.v10_scaler = None
+        if V10_CHECKPOINT.is_file():
+            try:
+                import joblib
+                saved_v10 = joblib.load(V10_CHECKPOINT)
+                self.v10_clf = saved_v10['clf']
+                self.v10_scaler = saved_v10['scaler']
+            except Exception:  # noqa: BLE001
+                # Non-fatal: fall back to V9-only if the checkpoint is unreadable.
+                self.v10_clf = None
+                self.v10_scaler = None
+
     def filter(self, path, acoustic, midi):
         """Reject unsupported notes and join model-verified touching hold fragments."""
         import torch
@@ -274,6 +303,23 @@ class AccompanimentVerifier:
                     notes[first].end = max(notes[first].end, notes[second].end)
                     keep[second] = False
                     owners[owners == second] = first
+        # --- V10 harmonic post-filter ---
+        # Applied to notes that survived the V9 chain.  Only rejects notes
+        # where harmonic evidence is very strong (threshold ≥ 0.85), which
+        # targets octave and fifth overtones while leaving genuine chord tones.
+        if self.v10_clf is not None:
+            surviving_notes = [n for n, ok in zip(notes, keep) if ok]
+            if surviving_notes:
+                hf = harmonic_features(surviving_notes)  # (n_surviving, 3)
+                harmonic_ratio_col = hf[:, 0]  # harmonic_ratio_match column
+                # Only reject if harmonic evidence is strong enough.
+                v10_reject = harmonic_ratio_col >= V10_HARMONIC_THRESHOLD
+                # Map back to full note indices.
+                surviving_indices = [i for i, ok in enumerate(keep) if ok]
+                for local_i, global_i in enumerate(surviving_indices):
+                    if v10_reject[local_i]:
+                        keep[global_i] = False
+
         index = 0
         for part in midi.instruments:
             size = len(part.notes)

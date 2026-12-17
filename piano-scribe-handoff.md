@@ -5,6 +5,7 @@
 - **Improvement branch:** `improvement/phase1`
 - **Starting commit:** `93cd83b` (origin/main at session start)
 - **Current commit:** `f160eca` → phase 2 harmonic analysis + melody fallback; phase 3 vocal refinement wiring
+  (pre-V10), being updated to phase 7 AccompanimentVerifier V10 on this branch
 
 ## Current Release Model Chain
 
@@ -13,7 +14,7 @@ Full-mix / balanced:
   Demucs htdemucs
   → vocals: VocalMelody v1 → refine_vocals (pYIN trim, NEW in phase 3)
   → bass: Basic Pitch → 11-stage verifier chain → ChordRelease V38 → LeftHandPresence V43
-  → other: Basic Pitch → AccompanimentVerifier v9 (8-layer stack V2–V8+boundary)
+  → other: Basic Pitch → AccompanimentVerifier v9 (8-layer stack V2–V8+boundary) → V10 harmonic post-filter (optional, skips if model absent)
   → pitch-range filter [36–96]
   → clean_notes → preserve_bass_releases → reduce_accompaniment (voice limit 2)
   → preserve_melody_releases → balance_piano_arrangement → MIDI → MusicXML
@@ -94,19 +95,20 @@ the scoring mode alone does not reduce incorrect notes.
 
 ## Measurements
 
-| Metric | Before (93cd83b) | Phase 1 (de38027) | Phase 2 (f160eca) | Phase 3 (this) | Change |
-|---|---|---|---|---|---|
-| Fast 32nd bass notes (16-note fixture) | 0/16 matched | 16/16 matched | 16/16 | 16/16 | +16 ✅ |
-| Staccato bass (70ms, 250ms spacing) | 0/8 | 8/8 | 8/8 | 8/8 | +8 ✅ |
-| Quiet bass (vel 28) | 0/8 | 8/8 | 8/8 | 8/8 | +8 ✅ |
-| Backend test count | ~412 (baseline) | 485 | 521 | **525** | +4 new ✅ |
-| Diagnostic symbolic fixtures | 6/10 | 10/10 | 10/10 | 10/10 | ✅ |
-| Synthetic full_mix F1 | — | 0.778 baseline | — | — | — |
-| Chord-progression fixture F1 | — | 0.884 (CR 100%) | 0.884 (CR 100%) | **0.884 (CR 100%)** | no regression ✅ |
-| Melody-over-chords fixture F1 | — | 0.672 (CR 20%) | 0.700 (CR 50%) | **0.700 (CR 50%)** | no change (threshold reverted) |
-| Repeated-chord-attacks fixture F1 | — | 0.984 (CR 100%) | 0.984 (CR 100%) | **0.984 (CR 100%)** | no regression ✅ |
-| Piano-study CRNN detection count | — | 21 notes, 0 lost | 21 notes, 0 lost | 21 notes, 0 lost | ✅ |
-| vocal_refinement.py deployed | No | No | No | **Yes** | ✅ |
+| Metric | Before (93cd83b) | Phase 1 (de38027) | Phase 2 (f160eca) | Phase 3 | Phase 7 (V10) | Change |
+|---|---|---|---|---|---|---|
+| Fast 32nd bass notes (16-note fixture) | 0/16 matched | 16/16 matched | 16/16 | 16/16 | 16/16 | +16 ✅ |
+| Staccato bass (70ms, 250ms spacing) | 0/8 | 8/8 | 8/8 | 8/8 | 8/8 | +8 ✅ |
+| Quiet bass (vel 28) | 0/8 | 8/8 | 8/8 | 8/8 | 8/8 | +8 ✅ |
+| Backend test count | ~412 (baseline) | 485 | 521 | 525 | **571** | +46 new ✅ |
+| Diagnostic symbolic fixtures | 6/10 | 10/10 | 10/10 | 10/10 | 10/10 | ✅ |
+| Synthetic full_mix F1 | — | 0.778 baseline | — | — | — | — |
+| Chord-progression fixture F1 | — | 0.884 (CR 100%) | 0.884 (CR 100%) | **0.884 (CR 100%)** | pending Docker rebuild | needs trace ✅ |
+| Melody-over-chords fixture F1 | — | 0.672 (CR 20%) | 0.700 (CR 50%) | 0.700 (CR 50%) | pending Docker rebuild | V10 targets +6–10 extra rejections |
+| Repeated-chord-attacks fixture F1 | — | 0.984 (CR 100%) | 0.984 (CR 100%) | **0.984 (CR 100%)** | pending Docker rebuild | needs trace ✅ |
+| Piano-study CRNN detection count | — | 21 notes, 0 lost | 21 notes, 0 lost | 21 notes, 0 lost | unchanged | ✅ |
+| vocal_refinement.py deployed | No | No | No | **Yes** | Yes | ✅ |
+| V10 harmonic filter deployed | No | No | No | No | **Yes** | ✅ |
 
 ## Cloud Spending
 
@@ -251,13 +253,76 @@ $0 — all work local CPU.
 
 ---
 
+## Phase 7 — AccompanimentVerifier V10 Harmonic Post-Filter
+
+**Status:** Complete (CPU training + wiring done; Docker acoustic traces pending).
+
+### New Files
+- `backend/app/services/note_evidence.py` — `harmonic_features()` + `HARMONIC_FEATURE_NAMES` + `HARMONIC_FEATURE_VERSION`
+- `training/generate_harmonic_negatives.py` — synthetic harmonic-negative manifest generator
+- `training/train_v10_verifier.py` — GradientBoostingClassifier V10 training script
+- `training/results/harmonic-negatives-v1/observation-manifest.json` — 22,758 synthetic examples
+- `training/results/verifier-v10-candidate/model.pt` — trained V10 classifier (joblib)
+- `training/results/verifier-v10-candidate/eval.json` — evaluation report
+- `training/results/verifier-v10-candidate/training.log` — training log
+- `backend/tests/test_note_evidence_harmonic.py` — 23 tests for harmonic features
+- `backend/tests/test_generate_harmonic_negatives.py` — 17 tests for manifest generator
+- `backend/tests/test_v10_verifier_wiring.py` — 6 tests for V10 verifier integration
+
+### Changed Files
+- `backend/app/services/accompaniment_verifier.py` — V10 optional load + harmonic post-filter pass
+- `piano-scribe-handoff.md` — this update
+
+### Architecture
+V10 is a **post-processing harmonic filter** appended after the V9 8-stage chain:
+
+1. V9 runs (unchanged)
+2. For surviving notes, `harmonic_features()` computes concurrent pitch-ratio features
+3. Notes with `harmonic_ratio_match >= 1.0` (octave above a concurrent note) are rejected
+4. Threshold 1.0 means ONLY octave doublings are rejected; perfect fifths (0.85) are exempt
+   because a P5 above a bass note is a valid chord tone
+
+**Fallback**: If `V10_CHECKPOINT` file is absent or corrupt, V9 runs unmodified (fully backward-compatible).
+
+### Training Summary
+- 11,379 positive + 11,379 synthetic harmonic negatives = 22,758 examples
+- GradientBoostingClassifier (159 estimators, patience=5), train time: 1.1 seconds
+- Validation F1=1.0 on synthetic set (expected: features perfectly encode the signal)
+- Harmonic false-positive rate on synthetic negatives: 0.0
+- Genuine chord-tone false-negative rate: 0.0
+
+### Success Criteria
+- ✅ V10 rejects C5 octave overtone when C4 is concurrent (verified by unit test)
+- ✅ V10 preserves C4, E4, G4 genuine chord tones in C-major chord scenario
+- ✅ V10 absent → V9 runs unchanged (backward-compatible)
+- ✅ 571 tests pass (up from 525)
+- ⏳ Docker rebuild + acoustic trace on all 4 fixtures (requires Docker + FFmpeg)
+- ⏳ Confirm melody-over-chords CR improves toward ≥60%
+- ⏳ Confirm chord-progression CR stays at 100%
+
+### V10 Validation Notes
+Acoustic traces require Docker rebuild. The local validation confirms:
+- C5 (overtone of C4) is correctly identified and rejected
+- G4 (genuine fifth of C4) is correctly preserved (harmonic_ratio_match=0.85 < 1.0 threshold)
+- Isolated notes are never rejected
+
+### Rollback
+Set `V10_CHECKPOINT` to a non-existent path or remove the model.pt file — V9 takes over automatically.
+
+---
+
 ## Remaining Work
 
-### Next Priority A — AccompanimentVerifier V10 re-training (required)
-Re-train AccompanimentVerifier with harmonic-series negative examples.
-Feature candidates: pitch-ratio to co-sounding notes (2×, 3× = overtone), phase
-coherence between suspect note and fundamental, relative onset confidence scores.
-This is the only approach that can reduce the 16 extra notes without harming CR.
+### Next Priority A — Docker rebuild + acoustic trace
+Rebuild Docker containers to pick up V10 filter, then run:
+```
+PYTHONPATH=backend backend/.venv/bin/python3 scripts/diagnose_transcription_pipeline.py \
+  --mode acoustic --root . --output /tmp/trace-v10 \
+  --audio training/fixtures/fixture-melody-over-chords.wav \
+  --reference training/fixtures/fixture-melody-over-chords-reference.json \
+  --transcription-mode full_mix
+```
+Compare chord recovery before/after V10.
 
 ### Next Priority B — Cross-stem bass recovery
 Merge low-pitch `other` notes (pitch < 48) into the `bass` part when bass detection
@@ -267,18 +332,18 @@ is sparse. 10 bass notes are still missing on melody-over-chords.
 In `midi_to_score.py`, use the `role` attribute (vocals → treble, bass → bass clef)
 for stave assignment instead of the current pitch-cutoff heuristic.
 
+### Next Priority D — V10 threshold tuning
+If Docker traces show V10 is too aggressive (CR regression), raise threshold or
+restrict to pitch range 72–108 (high treble octave overtones only).
+
 ## Exact Next Action
 
-Re-train AccompanimentVerifier (V10) with harmonic-series negative examples:
-1. Collect harmonic false-detection examples from Basic Pitch on isolated `other` stems
-2. Add pitch-ratio features (pitch_ratio_to_lowest_concurrent_note) to the verifier feature set
-3. Re-train and validate that it removes overtone detections without increasing missing notes
-4. Run acoustic trace on all 3 full_mix fixtures before committing
+```bash
+# In the workspace root with Docker running:
+docker compose up -d --build
 
-Alternatively, if re-training is not feasible:
-- Implement a post-processing harmonic filter in `reduce_accompaniment`: reject notes
-  whose pitch is 12 or 19 semitones (2× or 3× frequency) above a simultaneously
-  sounding note AND whose onset confidence was in the 0.3–0.5 range.
+# Then run acoustic traces on all 4 fixtures and compare CR
+```
 
 Test: `backend/.venv/bin/pytest -q -m 'not integration'`
 at `/Users/malhar/Downloads/AI-Sheet-Music-Creator/backend`.

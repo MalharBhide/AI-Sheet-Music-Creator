@@ -1,0 +1,12 @@
+2026-12-16 21:54:46,445 INFO === AccompanimentVerifier V10 training start ===
+2026-12-16 21:54:46,446 ERROR scikit-learn is required: pip install scikit-learn
+2026-12-16 21:56:55,550 INFO === AccompanimentVerifier V10 training start ===
+2026-12-16 21:57:09,063 INFO Loading dataset from training/results/harmonic-negatives-v1/observation-manifest.json
+2026-12-16 21:57:09,220 INFO Train: 8649 positives, 8649 negatives; Val: 2730 positives, 2730 negatives
+2026-12-16 21:57:09,257 INFO Fitting GradientBoostingClassifier (patience=5)…
+2026-12-16 21:57:10,149 INFO Stopped at 159 estimators
+2026-12-16 21:57:10,155 INFO Validation F1=1.0000  P=1.0000  R=1.0000
+2026-12-16 21:57:10,155 INFO Harmonic FP rate=0.0000  Genuine FN rate=0.0000
+2026-12-16 21:57:10,160 INFO Wrote eval report to training/results/verifier-v10-candidate/eval.json
+2026-12-16 21:57:10,160 INFO Wrote model to training/results/verifier-v10-candidate/model.pt
+2026-12-16 21:57:10,160 INFO Training complete in 1.1 seconds
