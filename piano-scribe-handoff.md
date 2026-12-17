@@ -4,14 +4,14 @@
 
 - **Improvement branch:** `improvement/phase1`
 - **Starting commit:** `93cd83b` (origin/main at session start)
-- **Current commit:** `f160eca` → phase 2 harmonic analysis + melody fallback (see below)
+- **Current commit:** `f160eca` → phase 2 harmonic analysis + melody fallback; phase 3 vocal refinement wiring
 
-## Current Release Model Chain (unchanged)
+## Current Release Model Chain
 
 ```
 Full-mix / balanced:
   Demucs htdemucs
-  → vocals: VocalMelody v1 (vocal_refinement.py NOT deployed)
+  → vocals: VocalMelody v1 → refine_vocals (pYIN trim, NEW in phase 3)
   → bass: Basic Pitch → 11-stage verifier chain → ChordRelease V38 → LeftHandPresence V43
   → other: Basic Pitch → AccompanimentVerifier v9 (8-layer stack V2–V8+boundary)
   → pitch-range filter [36–96]
@@ -94,18 +94,19 @@ the scoring mode alone does not reduce incorrect notes.
 
 ## Measurements
 
-| Metric | Before (93cd83b) | Phase 1 (de38027) | Phase 2 (f160eca) | Change |
-|---|---|---|---|---|
-| Fast 32nd bass notes (16-note fixture) | 0/16 matched | 16/16 matched | 16/16 | +16 ✅ |
-| Staccato bass (70ms, 250ms spacing) | 0/8 | 8/8 | 8/8 | +8 ✅ |
-| Quiet bass (vel 28) | 0/8 | 8/8 | 8/8 | +8 ✅ |
-| Backend test count | ~412 (baseline) | 485 | **521** | +36 new ✅ |
-| Diagnostic symbolic fixtures | 6/10 | 10/10 | 10/10 | ✅ |
-| Synthetic full_mix F1 | — | 0.778 baseline | — | — |
-| Chord-progression fixture F1 | — | 0.884 (CR 100%) | 0.884 (CR 100%) | no regression ✅ |
-| Melody-over-chords fixture F1 | — | 0.672 (CR 20%) | **0.700 (CR 50%)** | **+30pp chord recovery** ✅ |
-| Repeated-chord-attacks fixture F1 | — | 0.984 (CR 100%) | 0.984 (CR 100%) | no regression ✅ |
-| Piano-study CRNN detection count | — | 21 notes, 0 lost | 21 notes, 0 lost | ✅ |
+| Metric | Before (93cd83b) | Phase 1 (de38027) | Phase 2 (f160eca) | Phase 3 (this) | Change |
+|---|---|---|---|---|---|
+| Fast 32nd bass notes (16-note fixture) | 0/16 matched | 16/16 matched | 16/16 | 16/16 | +16 ✅ |
+| Staccato bass (70ms, 250ms spacing) | 0/8 | 8/8 | 8/8 | 8/8 | +8 ✅ |
+| Quiet bass (vel 28) | 0/8 | 8/8 | 8/8 | 8/8 | +8 ✅ |
+| Backend test count | ~412 (baseline) | 485 | 521 | **525** | +4 new ✅ |
+| Diagnostic symbolic fixtures | 6/10 | 10/10 | 10/10 | 10/10 | ✅ |
+| Synthetic full_mix F1 | — | 0.778 baseline | — | — | — |
+| Chord-progression fixture F1 | — | 0.884 (CR 100%) | 0.884 (CR 100%) | **0.884 (CR 100%)** | no regression ✅ |
+| Melody-over-chords fixture F1 | — | 0.672 (CR 20%) | 0.700 (CR 50%) | **0.700 (CR 50%)** | no change (threshold reverted) |
+| Repeated-chord-attacks fixture F1 | — | 0.984 (CR 100%) | 0.984 (CR 100%) | **0.984 (CR 100%)** | no regression ✅ |
+| Piano-study CRNN detection count | — | 21 notes, 0 lost | 21 notes, 0 lost | 21 notes, 0 lost | ✅ |
+| vocal_refinement.py deployed | No | No | No | **Yes** | ✅ |
 
 ## Cloud Spending
 
@@ -125,9 +126,15 @@ $0 — all work local CPU.
    rate) is based on solo-piano data only. Separated-stem + mixed-instrument
    performance remains unmeasured.
 
-4. **vocal_refinement.py not deployed**: The pYIN-based vocal refinement module
-   exists but is never called in production. Deploying it and re-evaluating
-   VocalMelody V2 remains a future step.
+4. **vocal_refinement.py deployed (Phase 3)**: The pYIN-based vocal refinement
+   module is now called in production on the full_mix path. No measurement
+   change on current fixtures (which have 0 vocal notes from VocalMelody on
+   piano audio). Impact measurable only on real vocal inputs.
+
+5. **onset_threshold 0.55 attempted and reverted (Phase 3)**: Raising threshold
+   to 0.55 on `other` stem reduced CR 50%→30% (melody-over-chords) and 100%→50%
+   (chord-progression). Real chord onsets score in same 0.50–0.55 range as false
+   harmonics. AccompanimentVerifier re-training required.
 
 ## Phase 4 — Pipeline Audit (Phase 1 of improvement plan)
 
@@ -206,33 +213,72 @@ $0 — all work local CPU.
   The remaining gap is from spurious harmonic detections (39 extra notes from Basic Pitch),
   which require threshold or verifier re-training to fix.
 
+## Phase 6 — Vocal Refinement Wiring + Threshold Experiment (Phase 3)
+
+**Status:** Complete.
+
+### New Files
+- `docs/diagnostics/phase3-results/comparison-report.json` — full before/after measurements
+- `docs/diagnostics/phase3-results/summary.md` — human-readable findings
+- `docs/diagnostics/phase3-results/melody-over-chords/acoustic-trace-report.json`
+- `docs/diagnostics/phase3-results/chord-progression/acoustic-trace-report.json`
+- `docs/diagnostics/phase3-results/repeated-chord-attacks/acoustic-trace-report.json`
+
+### Changed Files
+- `backend/app/services/piano_transcription.py` — vocal_refinement wired into full_mix path
+- `backend/tests/test_transcription.py` — 4 new tests
+
+### Key Findings
+1. **Threshold 0.5→0.55 reverted**: Raising onset_threshold on `other` stem caused
+   chord recovery regressions (CR 50%→30% on melody-over-chords, 100%→50% on
+   chord-progression). Real chord onsets and false harmonics both score in the
+   0.50–0.55 confidence range — the two populations overlap.
+
+2. **Vocal refinement deployed**: `refine_vocals()` now runs in production on the
+   `full_mix` path after `clean_notes`. Wrapped in `try/except` for resilience.
+   No measurement change on piano-only fixture set.
+
+### Success Criteria Achieved
+- ✅ No regression on `chord-progression` (F1=0.884, CR=100%)
+- ✅ No regression on `repeated-chord-attacks` (F1=0.984, CR=100%)
+- ✅ 525 tests pass (up from 521)
+- ✅ Website healthy (backend rebuilt and deployed)
+- ✅ vocal_refinement.py now deployed to production full_mix path
+
+### Not Yet Achieved
+- melody-over-chords F1 ≥ 0.75 (still at 0.700 — threshold approach failed)
+- melody-over-chords chord recovery ≥ 60% (still at 50%)
+
+---
+
 ## Remaining Work
 
-### Next Priority A — Reduce spurious harmonic detections (no-training approach)
-Raise `onset_threshold` on the `other` stem from 0.5 → 0.55 in `_GeneralEngine.predict()`.
-This directly addresses the 39 spurious harmonic notes the audit found.
+### Next Priority A — AccompanimentVerifier V10 re-training (required)
+Re-train AccompanimentVerifier with harmonic-series negative examples.
+Feature candidates: pitch-ratio to co-sounding notes (2×, 3× = overtone), phase
+coherence between suspect note and fundamental, relative onset confidence scores.
+This is the only approach that can reduce the 16 extra notes without harming CR.
 
 ### Next Priority B — Cross-stem bass recovery
-Merge low-pitch `other` notes (pitch < 48) into the `bass` part when bass detection is sparse.
+Merge low-pitch `other` notes (pitch < 48) into the `bass` part when bass detection
+is sparse. 10 bass notes are still missing on melody-over-chords.
 
 ### Next Priority C — Role-based stave split
-In `midi_to_score.py`, use the `role` attribute (vocals → treble, bass → bass) for stave
-assignment instead of the current pitch-cutoff heuristic.
-
-### Next Priority D — Apply vocal refinement to production pipeline
-Deploy `vocal_refinement.py` to the `full_mix` transcription path.
-
-### Next Priority E — Verifier re-training (longer term)
-Re-train AccompanimentVerifier v9 with harmonic-series negative examples to reduce the
-rate of false chord harmonics from Basic Pitch.
+In `midi_to_score.py`, use the `role` attribute (vocals → treble, bass → bass clef)
+for stave assignment instead of the current pitch-cutoff heuristic.
 
 ## Exact Next Action
 
-Raise onset_threshold on `other` stem in `_GeneralEngine.predict()`:
-- Find the `basic_pitch.inference.predict(...)` call for `role='other'` in
-  `piano_transcription.py` and change `onset_threshold` from `0.5` to `0.55`.
-- Run `--mode acoustic` on `fixture-melody-over-chords.wav` before committing.
-- Target: reduce extra notes from 16 (current) to ≤8, improving F1 from 0.700 toward 0.75.
+Re-train AccompanimentVerifier (V10) with harmonic-series negative examples:
+1. Collect harmonic false-detection examples from Basic Pitch on isolated `other` stems
+2. Add pitch-ratio features (pitch_ratio_to_lowest_concurrent_note) to the verifier feature set
+3. Re-train and validate that it removes overtone detections without increasing missing notes
+4. Run acoustic trace on all 3 full_mix fixtures before committing
 
-Test: `.venv/bin/pytest -q -m 'not integration'`
+Alternatively, if re-training is not feasible:
+- Implement a post-processing harmonic filter in `reduce_accompaniment`: reject notes
+  whose pitch is 12 or 19 semitones (2× or 3× frequency) above a simultaneously
+  sounding note AND whose onset confidence was in the 0.3–0.5 range.
+
+Test: `backend/.venv/bin/pytest -q -m 'not integration'`
 at `/Users/malhar/Downloads/AI-Sheet-Music-Creator/backend`.

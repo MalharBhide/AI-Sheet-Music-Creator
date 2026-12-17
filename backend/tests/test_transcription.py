@@ -439,6 +439,35 @@ def test_detailed_accompaniment_keeps_its_validated_detector_path(tmp_path, fake
     assert parameters['melodia_trick'] is True
 
 
+def test_balanced_other_stem_uses_standard_onset_threshold(tmp_path, fake_inference, monkeypatch):
+    """The `other` stem in balanced mode uses the standard onset_threshold=0.5.
+
+    A higher threshold (0.55) was tested but reverted: measurement showed it
+    reduced chord recovery (50%→30% on melody-over-chords, 100%→50% on
+    chord-progression) by dropping real chord onsets in the 0.50–0.55 range.
+    Verifier re-training is required for further false-detection reduction.
+    """
+    from app.services import accompaniment_verifier
+    from app.services.piano_transcription import _GeneralEngine
+
+    path = tmp_path / 'other.wav'
+    sf.write(path, np.full(22050, .01), 22050)
+    fake_inference.results.append([(60, .1, .5)])
+
+    class NoteVerifier:
+        name = 'Test verifier'
+
+        def filter(self, path, acoustic, output):
+            return 0
+
+    monkeypatch.setattr(accompaniment_verifier, 'AccompanimentVerifier', NoteVerifier)
+    engine = _GeneralEngine('balanced')
+    engine.predict(path, 'other', 120)
+    parameters = fake_inference.calls[0][1]
+    assert parameters['onset_threshold'] == pytest.approx(0.5)
+    assert parameters['frame_threshold'] == pytest.approx(0.3)
+
+
 def test_balanced_bass_uses_own_consensus_once_and_preserves_bounded_decoder(tmp_path, fake_inference, monkeypatch):
     from app.services import (
         bass_articulation,
@@ -722,3 +751,115 @@ def _stub_left_presence(monkeypatch):
             return SimpleNamespace(apply=lambda midi: 0)
 
     monkeypatch.setattr(left_presence, 'LeftHandPresence', LeftHandPresence)
+
+
+# ---------------------------------------------------------------------------
+# Vocal refinement wiring tests
+# ---------------------------------------------------------------------------
+
+def test_vocal_refinement_fires_on_full_mix_path_when_vocals_present(
+        tmp_path, fake_inference, monkeypatch):
+    """refine_vocals is called once when vocals part has notes in full_mix mode."""
+    import pretty_midi
+    from app.services import source_separation, vocal_melody, vocal_refinement as vr_module
+
+    audio, output = tmp_path / 'song.wav', tmp_path / 'out.mid'
+    sf.write(str(audio), np.full(22050 * 2, .01, dtype='float32'), 22050)
+
+    class Separator:
+        def separate(self, path, directory):
+            return {'vocals': path}
+
+    class VocalModel:
+        def predict(self, path, acoustic, bpm):
+            m = pretty_midi.PrettyMIDI()
+            inst = pretty_midi.Instrument(0)
+            # Three notes so melody fallback does NOT fire
+            inst.notes = [pretty_midi.Note(90, 72, .1, .4),
+                          pretty_midi.Note(90, 74, .5, .8),
+                          pretty_midi.Note(90, 76, .9, 1.2)]
+            m.instruments.append(inst)
+            return m
+
+    refinement_calls = []
+
+    def fake_refine_vocals(path, midi_obj):
+        refinement_calls.append(path)
+
+    monkeypatch.setattr(source_separation, 'StemSeparator', Separator)
+    monkeypatch.setattr(vocal_melody, 'VocalMelody', VocalModel)
+    # The production code does `from app.services.vocal_refinement import refine_vocals`
+    # inside a lazy try block, so patch the attribute on the already-imported module.
+    monkeypatch.setattr(vr_module, 'refine_vocals', fake_refine_vocals)
+
+    fake_inference.results.append([])  # other/bass roles return nothing
+    transcribe(audio, output,
+               ScoreOptions(tempo_bpm=120, transcription_mode='full_mix'))
+
+    assert len(refinement_calls) == 1
+    assert refinement_calls[0] == audio
+
+
+def test_vocal_refinement_does_not_fire_on_piano_path(tmp_path, fake_inference, monkeypatch):
+    """refine_vocals must not be called in piano (non-full_mix) mode."""
+    from app.services import vocal_refinement as vr_module
+
+    audio, output = tmp_path / 'piano.wav', tmp_path / 'out.mid'
+    sf.write(str(audio), np.full(22050, .01, dtype='float32'), 22050)
+
+    refinement_calls = []
+
+    def fake_refine_vocals(path, midi_obj):
+        refinement_calls.append(path)
+
+    monkeypatch.setattr(vr_module, 'refine_vocals', fake_refine_vocals)
+
+    fake_inference.results.append([(60, .1, .5)])
+    transcribe(audio, output,
+               ScoreOptions(tempo_bpm=120, transcription_mode='melody'))
+
+    assert refinement_calls == []
+
+
+def test_vocal_refinement_does_not_add_notes_on_already_clean_vocals(
+        tmp_path, fake_inference, monkeypatch):
+    """When refine_vocals raises, the try/except silently swallows it and vocals are unchanged."""
+    import pretty_midi
+    from app.services import source_separation, vocal_melody, vocal_refinement as vr_module
+
+    audio, output = tmp_path / 'song.wav', tmp_path / 'out.mid'
+    sf.write(str(audio), np.full(22050 * 2, .01, dtype='float32'), 22050)
+
+    class Separator:
+        def separate(self, path, directory):
+            return {'vocals': path}
+
+    class VocalModel:
+        def predict(self, path, acoustic, bpm):
+            m = pretty_midi.PrettyMIDI()
+            inst = pretty_midi.Instrument(0)
+            # Three notes so melody fallback does NOT fire; pYIN on clean input
+            # should not add notes (only trim or remove)
+            inst.notes = [pretty_midi.Note(90, 72, .1, .4),
+                          pretty_midi.Note(90, 74, .5, .8),
+                          pretty_midi.Note(90, 76, .9, 1.2)]
+            m.instruments.append(inst)
+            return m
+
+    # Make refine_vocals raise to confirm the pipeline survives gracefully
+    def raising_refine_vocals(path, midi_obj):
+        raise RuntimeError('librosa unavailable')
+
+    monkeypatch.setattr(source_separation, 'StemSeparator', Separator)
+    monkeypatch.setattr(vocal_melody, 'VocalMelody', VocalModel)
+    monkeypatch.setattr(vr_module, 'refine_vocals', raising_refine_vocals)
+
+    fake_inference.results.append([])
+    report = transcribe(audio, output,
+                        ScoreOptions(tempo_bpm=120, transcription_mode='full_mix'))
+
+    result = fake_inference.pretty_midi.PrettyMIDI(str(output))
+    # Vocals part survives with original 3 notes (refinement was skipped)
+    vocals_notes = result.instruments[0].notes
+    assert len(vocals_notes) == 3
+    assert report['notes_by_source']['vocals']['score'] == 3

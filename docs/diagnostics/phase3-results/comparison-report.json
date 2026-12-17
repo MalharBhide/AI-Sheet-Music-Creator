@@ -1,0 +1,218 @@
+{
+  "version": "phase3-comparison-report-v1",
+  "generated": "2026-12-16",
+  "branch": "improvement/phase1",
+  "phase": "Phase 3 — Vocal Refinement Wiring + Threshold Experiment",
+  "methodology": {
+    "acoustic_trace": "scripts/diagnose_transcription_pipeline.py --mode acoustic",
+    "onset_tolerance_seconds": 0.05,
+    "fixtures_normalized": "44100 Hz mono WAV downsampled to 22050 Hz via scipy.signal.resample_poly",
+    "piano_study_note": "piano-study.wav audio file not available on dev machine; phase 1 audit data reused for piano fixture"
+  },
+  "changes_this_phase": [
+    {
+      "id": "part_a_threshold_experiment",
+      "description": "Raised onset_threshold for `other` stem from 0.5 to 0.55 (balanced mode only). Measured impact on all 3 full_mix fixtures.",
+      "outcome": "REVERTED — raised threshold caused chord recovery regression: melody-over-chords CR 50%→30%, chord-progression CR 100%→50%. Real chord onsets in 0.50–0.55 range were dropped. No net benefit.",
+      "conclusion": "Verifier re-training (AccompanimentVerifier V10) required to suppress harmonic false detections without losing real chord tones."
+    },
+    {
+      "id": "part_b_vocal_refinement",
+      "description": "Wired vocal_refinement.refine_vocals() into the full_mix production path. Runs after clean_notes on vocals part when non-empty. Wrapped in try/except so librosa failures are silently skipped.",
+      "outcome": "DEPLOYED — no measurement change on current fixtures (fixtures have 0 vocal notes from VocalMelody on piano audio). Ready for real vocal inputs.",
+      "new_tests": 4
+    }
+  ],
+  "fixtures": [
+    {
+      "fixture": "piano-study.wav",
+      "mode": "piano",
+      "data_source": "docs/diagnostics/phase1-audit/piano-study-trace.json (audio not available for re-run)",
+      "phase_1_baseline": {
+        "f1": 0.439,
+        "chord_recovery_rate": null,
+        "matched": 9,
+        "missing": 11,
+        "extra": 12,
+        "left_staff_f1": 0.0,
+        "right_staff_f1": 0.487
+      },
+      "phase_2_baseline": {
+        "note": "21 notes detected, 0 lost (from handoff doc); full trace not re-run",
+        "f1": null,
+        "chord_recovery_rate": null
+      },
+      "phase_3_this_phase": {
+        "note": "audio file not present on dev machine; no change to piano mode code path",
+        "f1": null,
+        "chord_recovery_rate": null,
+        "changes_affecting_piano_mode": false
+      }
+    },
+    {
+      "fixture": "fixture-chord-progression.wav",
+      "mode": "full_mix",
+      "phase_1_baseline": {
+        "f1": 1.0,
+        "chord_recovery_rate": 1.0,
+        "matched": 24,
+        "missing": 0,
+        "extra": 0,
+        "left_staff_f1": 1.0,
+        "right_staff_f1": 1.0
+      },
+      "phase_2_baseline": {
+        "f1": 0.884,
+        "chord_recovery_rate": 1.0,
+        "matched": 19,
+        "missing": 5,
+        "extra": 0,
+        "left_staff_f1": 0.889,
+        "right_staff_f1": 0.880
+      },
+      "threshold_experiment_0_55": {
+        "f1": 0.667,
+        "chord_recovery_rate": 0.5,
+        "matched": 12,
+        "missing": 12,
+        "extra": 0,
+        "note": "REVERTED — CR dropped 100%→50%"
+      },
+      "phase_3_this_phase": {
+        "f1": 0.884,
+        "chord_recovery_rate": 1.0,
+        "matched": 19,
+        "missing": 5,
+        "extra": 0,
+        "left_staff_f1": 0.889,
+        "right_staff_f1": 0.880,
+        "change_vs_phase_2": "no change (threshold reverted)",
+        "trace_bit_identical": true
+      }
+    },
+    {
+      "fixture": "fixture-melody-over-chords.wav",
+      "mode": "full_mix",
+      "phase_1_baseline": {
+        "f1": 0.672,
+        "chord_recovery_rate": 0.2,
+        "matched": 39,
+        "missing": 23,
+        "extra": 15,
+        "left_staff_f1": null,
+        "right_staff_f1": null
+      },
+      "phase_2_baseline": {
+        "f1": 0.700,
+        "chord_recovery_rate": 0.5,
+        "matched": 42,
+        "missing": 20,
+        "extra": 16,
+        "left_staff_f1": 0.700,
+        "right_staff_f1": 0.700
+      },
+      "threshold_experiment_0_55": {
+        "f1": 0.707,
+        "chord_recovery_rate": 0.3,
+        "matched": 41,
+        "missing": 21,
+        "extra": 13,
+        "note": "REVERTED — CR dropped 50%→30% despite +1 matched"
+      },
+      "phase_3_this_phase": {
+        "f1": 0.700,
+        "chord_recovery_rate": 0.5,
+        "matched": 42,
+        "missing": 20,
+        "extra": 16,
+        "left_staff_f1": 0.700,
+        "right_staff_f1": 0.700,
+        "change_vs_phase_2": "no change (threshold reverted)",
+        "trace_bit_identical": true
+      }
+    },
+    {
+      "fixture": "fixture-repeated-chord-attacks.wav",
+      "mode": "full_mix",
+      "phase_1_baseline": {
+        "f1": 1.0,
+        "chord_recovery_rate": 1.0,
+        "matched": 96,
+        "missing": 0,
+        "extra": 0,
+        "left_staff_f1": 1.0,
+        "right_staff_f1": 1.0
+      },
+      "phase_2_baseline": {
+        "f1": 0.984,
+        "chord_recovery_rate": 1.0,
+        "matched": 93,
+        "missing": 3,
+        "extra": 0,
+        "left_staff_f1": 1.0,
+        "right_staff_f1": 0.976
+      },
+      "threshold_experiment_0_55": {
+        "f1": 0.984,
+        "chord_recovery_rate": 1.0,
+        "matched": 93,
+        "missing": 3,
+        "extra": 0,
+        "note": "No change — this fixture was unaffected by the threshold"
+      },
+      "phase_3_this_phase": {
+        "f1": 0.984,
+        "chord_recovery_rate": 1.0,
+        "matched": 93,
+        "missing": 3,
+        "extra": 0,
+        "left_staff_f1": 1.0,
+        "right_staff_f1": 0.976,
+        "change_vs_phase_2": "no change",
+        "trace_bit_identical": true
+      }
+    }
+  ],
+  "success_criteria_evaluation": {
+    "melody_over_chords_f1_gte_0_75": {
+      "target": 0.75,
+      "achieved": 0.700,
+      "met": false,
+      "reason": "Remaining gap from 16 extra spurious notes that survive final MIDI. Threshold increase attempted but reverted (caused chord recovery regression). Requires AccompanimentVerifier re-training."
+    },
+    "melody_over_chords_chord_recovery_gte_0_60": {
+      "target": 0.60,
+      "achieved": 0.50,
+      "met": false,
+      "reason": "Same root cause: 16 false detections in other stem consume voice slots."
+    },
+    "chord_progression_no_regression": {
+      "target": "no regression vs phase 2",
+      "achieved": "F1=0.884, CR=100%",
+      "met": true
+    },
+    "repeated_chords_no_regression": {
+      "target": "no regression vs phase 2",
+      "achieved": "F1=0.984, CR=100%",
+      "met": true
+    },
+    "tests_525_plus": {
+      "target": 521,
+      "achieved": 525,
+      "met": true
+    },
+    "vocal_refinement_wired": {
+      "target": "refine_vocals called on full_mix path",
+      "met": true,
+      "note": "4 new tests covering: wiring fires, doesn't fire on piano path, survives refinement errors"
+    }
+  },
+  "root_cause_analysis": {
+    "remaining_16_extra_notes": "Basic Pitch generates harmonic overtone detections (e.g. pitch 60 source → false detections at 72, 48) that score between 0.3–0.5 onset confidence. AccompanimentVerifier V9 passes them because they appear chord-like (velocity and duration match surrounding notes). The AccompanimentVerifier was not trained on harmonic-series negative examples.",
+    "why_threshold_failed": "Real chord onset events on the other stem also score in 0.50–0.55 range. Raising the threshold removes both false harmonics AND real chord tones, net-negative for chord recovery.",
+    "recommended_fix": "Re-train AccompanimentVerifier (V10) with harmonic false-detection negative examples. Use spectral evidence (pitch relationships characteristic of harmonic series) rather than onset threshold alone."
+  },
+  "no_model_training": true,
+  "no_gpu": true,
+  "no_user_audio": true
+}

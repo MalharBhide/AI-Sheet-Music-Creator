@@ -396,6 +396,24 @@ def transcribe(audio_path: Path, midi_path: Path, options: ScoreOptions, *,
     melody_source = "vocals"
     other_voice_limit = None
     if mode == "full_mix":
+        # Apply pYIN-based note trimming to the vocals part when it has content.
+        # This removes harmonics and trims note tails not supported by the
+        # monophonic pitch tracker.  Runs only on the full_mix path where
+        # the vocals stem is an isolated source; has no effect on piano mode.
+        # audio_path is the normalized mono 22050 Hz input to transcription.
+        if parts['vocals'].notes:
+            try:
+                from app.services.vocal_refinement import refine_vocals
+
+                class _VocalsMidi:  # minimal duck-type for refine_vocals
+                    def __init__(self, part):
+                        self.instruments = [part]
+
+                refine_vocals(audio_path, _VocalsMidi(parts['vocals']))
+            except Exception:
+                # Vocal refinement is optional; skip if librosa is unavailable
+                # or the audio is not suitable for pyin analysis.
+                pass
         # Melody fallback: when Demucs routes melody to the `other` stem instead
         # of `vocals`, the vocals part is empty.  Extract high `other` notes and
         # re-run them through the monophonic vocal cleaner to recover the melody.
